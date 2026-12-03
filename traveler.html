@@ -135,7 +135,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const params = new URLSearchParams(location.search);
-const PREVIEW = params.has('preview'), DEBUG = params.has('debug');
+const PREVIEW = params.has('preview'), DEBUG = params.has('debug'), TEST = params.has('test');
+// ?test makes runs repeatable for the regression tests: seeded Math.random and a fixed frame time (see 90_start.js)
+if (TEST) { let s = 98765; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
 await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 
 /* ============================ noise & helpers ============================ */
@@ -1355,13 +1357,33 @@ function updatePaintSky(dt) {
   paintU.uBankOff.value += dt * 0.0004 * W.wind;
 }
 
+/* ============================ tuning ============================ */
+// Every number that shapes how the journey feels, in one place. Needs run 0–100; rates are per game hour.
+const TUNING = {
+  clock: { minutesPerSecond: 0.5, startHour: 7.5 },           // 1 real minute = 30 game minutes; a day lasts 48 real minutes
+  walk: { speed: 1.9, stride: 3.0, eye: 1.65, jump: 4.2,      // metres per second
+    uphillSlow: 0.9, minUphillFactor: 0.5, faintSlow: 0.45, wading: 0.55 },
+  start: { food: 75, water: 85, warmth: 80, bread: 1 },
+  hunger: { walking: 4.5, still: 3.0 }, thirst: { walking: 7.0, still: 4.5, hotSun: 0.3 }, strideCost: 1.35,
+  warmth: { night: 30, day: 82, altitude: 35, wading: 25, cloud: 10, rain: 32, wind: 14,  // targets the body drifts toward
+    shelter: 68, tentShield: 0.6, fireRain: 30, fireRainInTent: 12, fireWind: 10, warmUp: 22, coolDown: 12 },
+  faint: { seconds: 150, recover: 40 },                       // real seconds with an empty need before the journey ends
+  food: { bread: 30, berry: 7, cookedBread: 42, cookedBerry: 10, cookWarmth: 6 },
+  water: { sip: 25, sipGain: 28 },
+  carry: { berries: 12, wood: 6, bread: 4 },
+  rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 78,
+    campStormWarmth: 42, campStormFood: 6, campRainWarmth: 62 },
+  camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
+};
+
 /* ============================ game state ============================ */
 const SAVE_KEY = 'traveler.save.v1';
-const RATE = +(params.get('rate') ?? 0.5);            // game minutes per real second: 1 real minute = 30 game minutes
-const state = { gameMin: 7.5 * 60, needs: { food: 75, water: 85, warmth: 80 }, inv: { bread: 1, berries: 0, wood: 0, skin: 100 },
+const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
+const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
+  inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
   faint: 0, dist: 0, found: [], over: false, done: false, lastSite: 'elsmere', seen: {}, sleeping: false, started: false };
 if (params.has('t')) state.gameMin = +params.get('t') * 60;
-const EYE = 1.65, keys = {};
+const EYE = TUNING.walk.eye, keys = {};
 const player = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0.04, onGround: true, jumpQ: false, fly: false, speed: 0 };
 function placeAtSite(id) {
   const s = siteById[id];
@@ -1413,6 +1435,66 @@ function loadSave(s) {
   if (s.camp) restoreCamp(s.camp);
   updateWeather(0, 0, true);
 }
+
+
+/* ============================ sound ============================ */
+let audio = null;
+function noiseBuf(ctx, secs, brown) {
+  const len = ctx.sampleRate * secs, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
+  for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
+  return buf;
+}
+function startAudio() {
+  if (audio) return;
+  try {
+    const ctx = new AudioContext(), master = ctx.createGain(); master.connect(ctx.destination);
+    const loop = (buf, type, freq) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; const g = ctx.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); return { f, g }; };
+    const brown = noiseBuf(ctx, 4, true), white = noiseBuf(ctx, 2, false);
+    const wake = () => { if (ctx.state === 'suspended') ctx.resume(); };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, { passive: true });
+    audio = { ctx, master, wind: loop(brown, 'lowpass', 500), rain: loop(white, 'highpass', 900), white, muted: false };
+  } catch (e) { console.warn(e); }
+}
+function burst(freq, type, gain, dur, q = 1) {
+  if (!audio || audio.muted) return;
+  const { ctx } = audio, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = audio.white; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+  s.connect(f).connect(g).connect(audio.master); s.start(); s.stop(ctx.currentTime + dur + 0.05);
+}
+function footstep() {
+  const onPath = pathDist(player.pos.x, player.pos.z) < 1.6;
+  if (audio && !audio.muted && typeof buf !== 'undefined' && buf.step_grass1 && buf.step_gravel1) {
+    const set = onPath ? ['step_gravel1', 'step_gravel2', 'step_gravel3', 'step_gravel4'] : ['step_grass1', 'step_grass2', 'step_grass3', 'step_grass4'];
+    const pick = set[Math.floor(Math.random() * set.length)];
+    playSample(pick, { gain: (onPath ? 0.5 : 0.42) * (player.striding ? 1.15 : 1) * (0.85 + Math.random() * 0.3), rate: 0.92 + Math.random() * 0.16, pan: (Math.random() - 0.5) * 0.15, lowpass: onPath ? 0 : 5000 });
+    return;
+  } burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
+function thunder() { burst(160, 'lowpass', 0.5, 3.2, 0.5); setTimeout(() => burst(90, 'lowpass', 0.35, 2.5, 0.5), 250); }
+function sfx(k) {
+  if (!audio || audio.muted) return;
+  if (k === 'pick') burst(2400, 'bandpass', 0.05, 0.15, 3);
+  if (k === 'water') { for (let i = 0; i < 5; i++) setTimeout(() => burst(700 + Math.random() * 900, 'bandpass', 0.06, 0.12, 6), i * 90); }
+  if (k === 'fire') burst(500, 'lowpass', 0.15, 1.2, 0.5);
+  if (k === 'bell') {
+    const { ctx } = audio;
+    for (const [m, a] of [[1, 0.25], [2.76, 0.12], [5.4, 0.06], [0.5, 0.1]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 262 * m; o.connect(g).connect(audio.master);
+      g.gain.setValueAtTime(a, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 7 / m + 1); o.start(); o.stop(ctx.currentTime + 9);
+    }
+  }
+}
+function updateAudio() {
+  if (!audio) return;
+  const t = audio.ctx.currentTime, s = siteHere(), sheltered = s && (s.id === 'hollow' || s.kind === 'village');
+  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = 0.5 + 0.5 * Math.sin(U.uTime.value * 0.37) * Math.sin(U.uTime.value * 0.11 + 1.3);
+  audio.master.gain.setTargetAtTime(audio.muted ? 0 : 1, t, 0.3);
+  audio.wind.g.gain.setTargetAtTime((0.03 + W.wind * (0.04 + gust * 0.05) + alt * 0.08) * (sheltered ? 0.5 : 1), t, 0.5);
+  audio.wind.f.frequency.setTargetAtTime(300 + W.wind * 250 + gust * 300 + alt * 300, t, 0.6);
+  audio.rain.g.gain.setTargetAtTime(W.rain * 0.06 * (s && s.id === 'hollow' ? 0.4 : 1), t, 0.5);
+  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < 10 && Math.random() < 0.08) burst(3000 + Math.random() * 3000, 'highpass', 0.03, 0.03, 1);
+}
+
 
 /* ============================ UI ============================ */
 const $ = id => document.getElementById(id);
@@ -1487,6 +1569,7 @@ const capital = s => s[0].toUpperCase() + s.slice(1);
 
 /* ============================ map ============================ */
 const mapCanvas = $('map'), mapWrap = $('mapwrap'), MS = 2;
+let mapOpen = false;
 mapCanvas.width = NX * MS; mapCanvas.height = NZ * MS;
 const mapBase = document.createElement('canvas'); mapBase.width = NX; mapBase.height = NZ;
 {
@@ -1522,93 +1605,9 @@ function drawMap() {
   ctx.fillText('N ↑', mapCanvas.width / 2, 34);
 }
 
-/* ============================ interaction ============================ */
-const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.z) < s.r);
-const interactables = [];
-for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
-  act: () => { if (state.inv.berries >= 12) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), 12 - state.inv.berries);
-    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', 'Press 1 to eat when you are hungry.'); } });
-WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
-  act: () => { if (state.inv.wood >= 6) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
-    if (state.inv.wood === 3) hint('fire', TOUCH ? 'With three pieces of firewood you can make camp in the wild.' : 'With three pieces of firewood you can make camp in the wild (C).'); } }));
-WELLS.forEach(w => interactables.push({ x: w.x, z: w.z, r: 1.4, avail: () => true, label: 'drink from the well and fill your waterskin',
-  act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('Cold, clear water. Your waterskin is full.'); } }));
-BASKETS.forEach(b => interactables.push({ x: b.x, z: b.z, r: 0.9, avail: () => b.day !== Math.floor(state.gameMin / 1440), label: 'take the bread left out for pilgrims',
-  act: () => { if (state.inv.bread >= 4) return toast('You already carry all the bread you need.'); state.inv.bread = Math.min(4, state.inv.bread + 2); b.day = Math.floor(state.gameMin / 1440);
-    b.loaves.forEach(l => l.visible = false); sfx('pick'); toast('Someone has left bread out for passing pilgrims. You take two loaves.'); } }));
-interactables.push({ x: BELL_POS.x, z: BELL_POS.z, r: 2.2, avail: () => !state.done, label: 'ring the bell', act: () => finish() });
-function findInteract() {
-  const ci = campInteract(); if (ci) return ci;
-  let best = null, bd = 2.6;
-  for (const it of interactables) { const d = dist2(player.pos.x, player.pos.z, it.x, it.z) - it.r; if (d < bd && it.avail()) { bd = d; best = it; } }
-  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
-  return best;
-}
-function eat() {
-  const n = state.needs, v = state.inv;
-  if (n.food > 96) return toast('You are not hungry.');
-  if (v.bread > 0 && (n.food <= 70 || v.berries === 0)) { v.bread--; n.food = Math.min(100, n.food + 30); toast('You eat some bread.'); }
-  else if (v.berries > 0) { const k = Math.min(v.berries, Math.ceil((100 - n.food) / 7)); v.berries -= k; n.food = Math.min(100, n.food + k * 7); toast(`You eat ${k} ${k === 1 ? 'berry' : 'berries'}.`); }
-  else return toast('You have nothing to eat.');
-  sfx('pick');
-}
-function drink() {
-  if (state.inv.skin < 25) return toast('Your waterskin is empty.');
-  if (state.needs.water > 96) return toast('You are not thirsty.');
-  state.inv.skin -= 25; state.needs.water = Math.min(100, state.needs.water + 28); sfx('water');
-}
-function rest() {
-  const site = siteHere(), atCamp = !site && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8;
-  if (!site && !atCamp) return toast(camp.on ? 'Go back to your camp to rest.' : 'There is no shelter here. Rest at a safe place, or make camp.');
-  const s = site || { id: null, name: 'your camp' };
-  const day = Math.floor(state.gameMin / 1440), hour = (state.gameMin % 1440) / 60;
-  const long = hour >= 16 || hour < 5;
-  const target = long ? (hour >= 16 ? (day + 1) * 1440 + 390 : day * 1440 + 390) : state.gameMin + 120;
-  const hrs = (target - state.gameMin) / 60;
-  state.sleeping = true; fadeEl.textContent = long ? `You sleep at ${s.name}…` : `You rest a while at ${s.name}…`; fadeEl.style.opacity = 1;
-  setTimeout(() => {
-    state.gameMin = target;
-    state.needs.food = Math.max(8, state.needs.food - hrs * 4.5 * 0.35);
-    state.needs.water = Math.max(8, state.needs.water - hrs * 7 * 0.35);
-    state.needs.warmth = Math.max(state.needs.warmth, 78); state.faint = 0;
-    let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
-    if (atCamp) {   // a night in the wild is not a night at the inn
-      const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;
-      if (storm) { state.needs.warmth = 42; state.needs.food -= 6; woke = 'The storm tore at the tent all night. You slept badly.'; }
-      else if (wet) { state.needs.warmth = 62; woke = 'Rain drummed on the tent all night, but you kept mostly dry.'; }
-      packCamp(); woke += ' You pack up your camp.';
-    } else { state.lastSite = s.id; writeSave(); }
-    updateWeather(0, 0, true);
-    if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.group.visible = false; }
-    respawnThings(); fadeEl.style.opacity = 0; state.sleeping = false;
-    toast(woke);
-  }, 2200);
-}
-function respawnThings() {
-  for (const b of berryBushes) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setBerries(b, true); }
-  WOOD.forEach((w, i) => { if (!w.has && w.regrow <= state.gameMin) { w.has = true; setWood(w, i, true); } });
-  BASKETS.forEach(b => { if (b.day !== Math.floor(state.gameMin / 1440)) b.loaves.forEach(l => l.visible = true); });
-}
-function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
-function gameOver(cause) {
-  state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
-  fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
-  endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
-  setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);
-}
-function finish() {
-  state.done = true; sfx('bell'); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  setTimeout(() => endCard(`<h2>The bell's voice carries on the wind</h2><div class="sub">You have reached the Shrine of the Four Winds.</div>
-    <p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin a new journey</button>`), 2500);
-  setTimeout(() => { $('b-again').onclick = () => location.reload(); $('b-stay').onclick = () => { lock(); hideCard(); }; }, 3200);
-}
+function toggleMap() { if (bagOpen) toggleBag(); mapOpen = !mapOpen; mapWrap.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) { drawMap(); updateJournal(); } }
 
-/* ============================ input ============================ */
-const pad = { on: false, last: [], focus: 0 };
-const active = () => !!document.pointerLockElement || PREVIEW || ((TOUCH || pad.on) && state.started && !state.paused);
-const keyName = k => pad.on ? ({ E: 'A', R: 'RB', F: '▲', C: 'LB', B: 'B', M: 'View' }[k] || k) : k;
-/* ---- the bag ---- */
+/* ============================ the bag ============================ */
 const bagEl = $('bag'); let bagOpen = false;
 function toggleBag() {
   if (mapOpen) toggleMap();
@@ -1624,11 +1623,105 @@ function renderBag() {
     row('Journal', `${state.found.length} of ${POIS.length}`, 'Things you found away from the path. Read them on the map.');
   bagEl.querySelector('.bagfoot').textContent = `${(state.dist / 1000).toFixed(2)} km walked · ` + (pad.on ? 'X eat · Y drink · B close' : TOUCH ? '' : '1 eat · 2 drink · B close');
 }
+
+/* ============================ endings ============================ */
+function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
+function gameOver(cause) {
+  state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
+  const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
+  fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
+  endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
+  setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);
+}
+function finish() {
+  state.done = true; sfx('bell'); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
+  setTimeout(() => endCard(`<h2>The bell's voice carries on the wind</h2><div class="sub">You have reached the Shrine of the Four Winds.</div>
+    <p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin a new journey</button>`), 2500);
+  setTimeout(() => { $('b-again').onclick = () => location.reload(); $('b-stay').onclick = () => { lock(); hideCard(); }; }, 3200);
+}
+
+
+/* ============================ interaction ============================ */
+const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.z) < s.r);
+const interactables = [];
+for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
+  act: () => { if (state.inv.berries >= TUNING.carry.berries) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), TUNING.carry.berries - state.inv.berries);
+    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', 'Press 1 to eat when you are hungry.'); } });
+WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
+  act: () => { if (state.inv.wood >= TUNING.carry.wood) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
+    if (state.inv.wood === TUNING.camp.wood) hint('fire', TOUCH ? 'With three pieces of firewood you can make camp in the wild.' : 'With three pieces of firewood you can make camp in the wild (C).'); } }));
+WELLS.forEach(w => interactables.push({ x: w.x, z: w.z, r: 1.4, avail: () => true, label: 'drink from the well and fill your waterskin',
+  act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('Cold, clear water. Your waterskin is full.'); } }));
+BASKETS.forEach(b => interactables.push({ x: b.x, z: b.z, r: 0.9, avail: () => b.day !== Math.floor(state.gameMin / 1440), label: 'take the bread left out for pilgrims',
+  act: () => { if (state.inv.bread >= TUNING.carry.bread) return toast('You already carry all the bread you need.'); state.inv.bread = Math.min(TUNING.carry.bread, state.inv.bread + 2); b.day = Math.floor(state.gameMin / 1440);
+    b.loaves.forEach(l => l.visible = false); sfx('pick'); toast('Someone has left bread out for passing pilgrims. You take two loaves.'); } }));
+interactables.push({ x: BELL_POS.x, z: BELL_POS.z, r: 2.2, avail: () => !state.done, label: 'ring the bell', act: () => finish() });
+function findInteract() {
+  const ci = campInteract(); if (ci) return ci;
+  let best = null, bd = 2.6;
+  for (const it of interactables) { const d = dist2(player.pos.x, player.pos.z, it.x, it.z) - it.r; if (d < bd && it.avail()) { bd = d; best = it; } }
+  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
+  return best;
+}
+function eat() {
+  const n = state.needs, v = state.inv;
+  if (n.food > 96) return toast('You are not hungry.');
+  const F = TUNING.food;
+  if (v.bread > 0 && (n.food <= 100 - F.bread || v.berries === 0)) { v.bread--; n.food = Math.min(100, n.food + F.bread); toast('You eat some bread.'); }
+  else if (v.berries > 0) {
+    const k = Math.min(v.berries, Math.ceil((100 - n.food) / F.berry)); v.berries -= k; n.food = Math.min(100, n.food + k * F.berry);
+    toast(`You eat ${k} ${k === 1 ? 'berry' : 'berries'}.`);
+  }
+  else return toast('You have nothing to eat.');
+  sfx('pick');
+}
+function drink() {
+  const S = TUNING.water;
+  if (state.inv.skin < S.sip) return toast('Your waterskin is empty.');
+  if (state.needs.water > 96) return toast('You are not thirsty.');
+  state.inv.skin -= S.sip; state.needs.water = Math.min(100, state.needs.water + S.sipGain); sfx('water');
+}
+function rest() {
+  const site = siteHere(), atCamp = !site && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius;
+  if (!site && !atCamp) return toast(camp.on ? 'Go back to your camp to rest.' : 'There is no shelter here. Rest at a safe place, or make camp.');
+  const s = site || { id: null, name: 'your camp' };
+  const R = TUNING.rest, day = Math.floor(state.gameMin / 1440), hour = (state.gameMin % 1440) / 60, wake = R.wakeHour * 60;
+  const long = hour >= R.sleepAfterHour || hour < 5;         // evening or night: sleep until morning; otherwise a short rest
+  const target = long ? (hour >= R.sleepAfterHour ? (day + 1) * 1440 + wake : day * 1440 + wake) : state.gameMin + R.napHours * 60;
+  const hrs = (target - state.gameMin) / 60;
+  state.sleeping = true; fadeEl.textContent = long ? `You sleep at ${s.name}…` : `You rest a while at ${s.name}…`; fadeEl.style.opacity = 1;
+  setTimeout(() => {
+    state.gameMin = target;
+    state.needs.food = Math.max(R.needsFloor, state.needs.food - hrs * TUNING.hunger.walking * R.needsFactor);
+    state.needs.water = Math.max(R.needsFloor, state.needs.water - hrs * TUNING.thirst.walking * R.needsFactor);
+    state.needs.warmth = Math.max(state.needs.warmth, R.warmthAfter); state.faint = 0;
+    let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
+    if (atCamp) {   // a night in the wild is not a night at the inn
+      const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;
+      if (storm) { state.needs.warmth = R.campStormWarmth; state.needs.food -= R.campStormFood; woke = 'The storm tore at the tent all night. You slept badly.'; }
+      else if (wet) { state.needs.warmth = R.campRainWarmth; woke = 'Rain drummed on the tent all night, but you kept mostly dry.'; }
+      packCamp(); woke += ' You pack up your camp.';
+    } else { state.lastSite = s.id; writeSave(); }
+    updateWeather(0, 0, true);
+    if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.group.visible = false; }
+    respawnThings(); fadeEl.style.opacity = 0; state.sleeping = false;
+    toast(woke);
+  }, 2200);
+}
+function respawnThings() {
+  for (const b of berryBushes) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setBerries(b, true); }
+  WOOD.forEach((w, i) => { if (!w.has && w.regrow <= state.gameMin) { w.has = true; setWood(w, i, true); } });
+  BASKETS.forEach(b => { if (b.day !== Math.floor(state.gameMin / 1440)) b.loaves.forEach(l => l.visible = true); });
+}
+
+/* ============================ input ============================ */
+const pad = { on: false, last: [], focus: 0 };
+const active = () => !!document.pointerLockElement || PREVIEW || ((TOUCH || pad.on) && state.started && !state.paused);
+const keyName = k => pad.on ? ({ E: 'A', R: 'RB', F: '▲', C: 'LB', B: 'B', M: 'View' }[k] || k) : k;
 const touchIn = { x: 0, y: 0, active: false, stride: false };
-function toggleMap() { if (bagOpen) toggleBag(); mapOpen = !mapOpen; mapWrap.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) { drawMap(); updateJournal(); } }
 document.addEventListener('mousemove', e => { if (!document.pointerLockElement || mapOpen) return;
   player.yaw -= e.movementX * 0.002; player.pitch = clamp(player.pitch - e.movementY * 0.002, -1.45, 1.45); });
-let mapOpen = false, interactNow = null;
+let interactNow = null;
 addEventListener('keydown', e => {
   keys[e.code] = true; if (e.repeat || !active() || state.sleeping) return;
   if (e.code === 'Space') { e.preventDefault(); player.jumpQ = true; }
@@ -1648,6 +1741,7 @@ addEventListener('keydown', e => {
   if (DEBUG && e.code === 'KeyT') state.gameMin += 60;
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
+
 
 /* ============================ player movement ============================ */
 const fwd = new THREE.Vector3(), right = new THREE.Vector3(), wish = new THREE.Vector3();
@@ -1675,12 +1769,13 @@ function updatePlayer(dt) {
     const g0 = groundAt(player.pos.x, player.pos.z);
     const pond = pondAt(player.pos.x, player.pos.z, 1.3), wading = pond && g0 < pond.level - 0.4;
     const uphill = wish.lengthSq() ? Math.max(0, groundAt(player.pos.x + wish.x * 1.5, player.pos.z + wish.z * 1.5) - g0) / 1.5 : 0;
-    const speed = (stride ? 3.0 : 1.9) * clamp(1 - uphill * 0.9, 0.5, 1) * (1 - state.faint * 0.45) * (wading ? 0.55 : 1);
+    const T = TUNING.walk;
+    const speed = (stride ? T.stride : T.speed) * clamp(1 - uphill * T.uphillSlow, T.minUphillFactor, 1) * (1 - state.faint * T.faintSlow) * (wading ? T.wading : 1);
     const accel = player.onGround ? 6 : 1.5;
     player.vel.x = lerp(player.vel.x, wish.x * speed, Math.min(1, accel * dt));
     player.vel.z = lerp(player.vel.z, wish.z * speed, Math.min(1, accel * dt));
     player.vel.y -= 22 * dt;
-    if (player.jumpQ && player.onGround) { player.vel.y = 4.2; player.onGround = false; }
+    if (player.jumpQ && player.onGround) { player.vel.y = TUNING.walk.jump; player.onGround = false; }
     player.jumpQ = false;
     const ox = player.pos.x, oz = player.pos.z;
     player.pos.x += player.vel.x * dt; player.pos.z += player.vel.z * dt;
@@ -1704,19 +1799,21 @@ function updatePlayer(dt) {
 const warned = {};
 function updateNeeds(dtGame, dtReal) {
   if (!state.started && !PREVIEW) return;
-  const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? 1.35 : 1;
+  const T = TUNING, Wm = T.warmth;
+  const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? T.strideCost : 1;
   const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev);
-  n.food = Math.max(0, n.food - hrs * (moving ? 4.5 : 3.0) * strideF);
-  n.water = Math.max(0, n.water - hrs * (moving ? 7.0 : 4.5) * strideF * (1 + 0.3 * sunWarm));
-  const s = siteHere(), alt = smooth(80, 250, player.pos.y) * 35;
-  const pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? 25 : 0;
-  const weatherCold = 10 * W.cover + 32 * W.rain + 14 * Math.max(0, W.wind - 1);
-  let target = lerp(30, 82, smooth(-0.1, 0.5, sunElev)) - alt - wet;
-  target = s ? Math.max(target, 68) : target - weatherCold;
-  const inTent = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 5;
-  if (inTent) target += weatherCold * 0.6;
-  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < 7) target = 100 - (inTent ? 12 : 30) * W.rain - 10 * Math.max(0, W.wind - 1.3);
-  const diff = target - n.warmth, rate = diff > 0 ? 22 : 12;
+  n.food = Math.max(0, n.food - hrs * (moving ? T.hunger.walking : T.hunger.still) * strideF);
+  n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm));
+  // warmth drifts toward a target set by the sun, altitude, getting wet, the weather, shelter and fire
+  const s = siteHere(), alt = smooth(80, 250, player.pos.y) * Wm.altitude;
+  const pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? Wm.wading : 0;
+  const weatherCold = Wm.cloud * W.cover + Wm.rain * W.rain + Wm.wind * Math.max(0, W.wind - 1);
+  let target = lerp(Wm.night, Wm.day, smooth(-0.1, 0.5, sunElev)) - alt - wet;
+  target = s ? Math.max(target, Wm.shelter) : target - weatherCold;
+  const inTent = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < T.camp.tentRadius;
+  if (inTent) target += weatherCold * Wm.tentShield;
+  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < T.camp.fireRadius) target = 100 - (inTent ? Wm.fireRainInTent : Wm.fireRain) * W.rain - Wm.fireWind * Math.max(0, W.wind - 1.3);
+  const diff = target - n.warmth, rate = diff > 0 ? Wm.warmUp : Wm.coolDown;
   n.warmth = clamp(n.warmth + Math.sign(diff) * Math.min(Math.abs(diff), rate * hrs), 0, 100);
   // gentle warnings
   const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
@@ -1727,71 +1824,13 @@ function updateNeeds(dtGame, dtReal) {
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
   }
   const empty = ['warmth', 'water', 'food'].find(k => n[k] <= 0);
-  state.faint = clamp(state.faint + (empty ? dtReal / 150 : -dtReal / 40), 0, 1);
+  state.faint = clamp(state.faint + (empty ? dtReal / T.faint.seconds : -dtReal / T.faint.recover), 0, 1);
   if (empty && state.faint > 0.05) hint('faint-' + empty, 'Your vision swims. You cannot go on like this for long.');
   if (state.faint >= 1 && !state.over) gameOver(empty || 'warmth');
   if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.light.intensity = 0; fire.flames.forEach(f => f.visible = false); toast('The campfire has burned down to embers.'); }
   const hour = (state.gameMin % 1440) / 60;
   if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), 'Night is falling. It is best to spend it somewhere safe.');
   if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest (R).`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
-}
-
-/* ============================ sound ============================ */
-let audio = null;
-function noiseBuf(ctx, secs, brown) {
-  const len = ctx.sampleRate * secs, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); let last = 0;
-  for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; }
-  return buf;
-}
-function startAudio() {
-  if (audio) return;
-  try {
-    const ctx = new AudioContext(), master = ctx.createGain(); master.connect(ctx.destination);
-    const loop = (buf, type, freq) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; const g = ctx.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); return { f, g }; };
-    const brown = noiseBuf(ctx, 4, true), white = noiseBuf(ctx, 2, false);
-    const wake = () => { if (ctx.state === 'suspended') ctx.resume(); };
-    for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, { passive: true });
-    audio = { ctx, master, wind: loop(brown, 'lowpass', 500), rain: loop(white, 'highpass', 900), white, muted: false };
-  } catch (e) { console.warn(e); }
-}
-function burst(freq, type, gain, dur, q = 1) {
-  if (!audio || audio.muted) return;
-  const { ctx } = audio, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-  s.buffer = audio.white; f.type = type; f.frequency.value = freq; f.Q.value = q;
-  g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-  s.connect(f).connect(g).connect(audio.master); s.start(); s.stop(ctx.currentTime + dur + 0.05);
-}
-function footstep() {
-  const onPath = pathDist(player.pos.x, player.pos.z) < 1.6;
-  if (audio && !audio.muted && typeof buf !== 'undefined' && buf.step_grass1 && buf.step_gravel1) {
-    const set = onPath ? ['step_gravel1', 'step_gravel2', 'step_gravel3', 'step_gravel4'] : ['step_grass1', 'step_grass2', 'step_grass3', 'step_grass4'];
-    const pick = set[Math.floor(Math.random() * set.length)];
-    playSample(pick, { gain: (onPath ? 0.5 : 0.42) * (player.striding ? 1.15 : 1) * (0.85 + Math.random() * 0.3), rate: 0.92 + Math.random() * 0.16, pan: (Math.random() - 0.5) * 0.15, lowpass: onPath ? 0 : 5000 });
-    return;
-  } burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
-function thunder() { burst(160, 'lowpass', 0.5, 3.2, 0.5); setTimeout(() => burst(90, 'lowpass', 0.35, 2.5, 0.5), 250); }
-function sfx(k) {
-  if (!audio || audio.muted) return;
-  if (k === 'pick') burst(2400, 'bandpass', 0.05, 0.15, 3);
-  if (k === 'water') { for (let i = 0; i < 5; i++) setTimeout(() => burst(700 + Math.random() * 900, 'bandpass', 0.06, 0.12, 6), i * 90); }
-  if (k === 'fire') burst(500, 'lowpass', 0.15, 1.2, 0.5);
-  if (k === 'bell') {
-    const { ctx } = audio;
-    for (const [m, a] of [[1, 0.25], [2.76, 0.12], [5.4, 0.06], [0.5, 0.1]]) {
-      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 262 * m; o.connect(g).connect(audio.master);
-      g.gain.setValueAtTime(a, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 7 / m + 1); o.start(); o.stop(ctx.currentTime + 9);
-    }
-  }
-}
-function updateAudio() {
-  if (!audio) return;
-  const t = audio.ctx.currentTime, s = siteHere(), sheltered = s && (s.id === 'hollow' || s.kind === 'village');
-  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = 0.5 + 0.5 * Math.sin(U.uTime.value * 0.37) * Math.sin(U.uTime.value * 0.11 + 1.3);
-  audio.master.gain.setTargetAtTime(audio.muted ? 0 : 1, t, 0.3);
-  audio.wind.g.gain.setTargetAtTime((0.03 + W.wind * (0.04 + gust * 0.05) + alt * 0.08) * (sheltered ? 0.5 : 1), t, 0.5);
-  audio.wind.f.frequency.setTargetAtTime(300 + W.wind * 250 + gust * 300 + alt * 300, t, 0.6);
-  audio.rain.g.gain.setTargetAtTime(W.rain * 0.06 * (s && s.id === 'hollow' ? 0.4 : 1), t, 0.5);
-  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < 10 && Math.random() < 0.08) burst(3000 + Math.random() * 3000, 'highpass', 0.03, 0.03, 1);
 }
 
 
@@ -2392,13 +2431,13 @@ function fadeThen(text, fn, hold = 1500) {
 function makeCamp() {
   if (camp.on) return toast('Your camp is already set up.');
   if (siteHere()) return toast('This is already a safe place. You can rest here.');
-  if (state.inv.wood < 3) return toast('You need three pieces of firewood to make camp.');
+  if (state.inv.wood < TUNING.camp.wood) return toast('You need three pieces of firewood to make camp.');
   const fx = player.pos.x - Math.sin(player.yaw) * 2.5, fz = player.pos.z - Math.cos(player.yaw) * 2.5;
   if (pondAt(fx, fz, 1.4) || pondAt(player.pos.x, player.pos.z, 1.2)) return toast('Too close to the water.');
   if (slopeAt(fx, fz) > 0.38) return toast('The ground here is too steep for a camp.');
   fadeThen('You make camp…', () => {
-    state.inv.wood -= 3; state.gameMin += 30;
-    placeCamp(fx, fz, player.yaw, state.gameMin + 14 * 60); sfx('fire');
+    state.inv.wood -= TUNING.camp.wood; state.gameMin += TUNING.camp.setupMinutes;
+    placeCamp(fx, fz, player.yaw, state.gameMin + TUNING.camp.fireHours * 60); sfx('fire');
     toast(W.rain > 0.5 ? 'The fire struggles in the rain, but it catches. Your tent is up.' : 'The fire crackles and your tent is up.');
     hint('camp', TOUCH ? 'Cook a meal at the fire, then rest. A camp keeps you warm, but only safe places remember your journey.' : 'Cook a meal at the fire (E), then rest (R). A camp keeps you warm, but only safe places remember your journey.');
   });
@@ -2417,15 +2456,15 @@ function packCamp(msg) {
   if (msg) toast(msg);
 }
 function cookMeal() {
-  const n = state.needs, v = state.inv; let need = 100 - n.food, bread = 0, berries = 0;
+  const n = state.needs, v = state.inv, F = TUNING.food; let need = 100 - n.food, bread = 0, berries = 0;
   while (need > 4) {
-    if (v.bread > 0 && (need >= 30 || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + 42); }
-    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + 10); }
+    if (v.bread > 0 && (need >= F.bread || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
+    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + F.cookedBerry); }
     else break;
     need = 100 - n.food;
   }
   if (!bread && !berries) return toast('You have nothing to cook.');
-  n.warmth = Math.min(100, n.warmth + 6); sfx('fire');
+  n.warmth = Math.min(100, n.warmth + F.cookWarmth); sfx('fire');
   const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', berries ? `${berries} ${berries === 1 ? 'berry' : 'berries'}` : ''].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }
@@ -2438,10 +2477,11 @@ const leaveCamp = { label: 'pack up your camp and travel on', act: () => packCam
 function campInteract() {
   if (!camp.on) return null;
   const d = dist2(player.pos.x, player.pos.z, camp.x, camp.z);
-  if (d < 18) { camp.asked = false; return null; }
-  if (d > 45) { packCamp('You go back for your things, pack up your camp, and travel on.'); return null; }
-  if (d > 22 && !camp.asked) { camp.asked = true; toast('Your camp is behind you. Pack up and travel on — or turn back.'); }
-  return d > 22 ? leaveCamp : null;
+  const C = TUNING.camp;
+  if (d < C.askDistance - 4) { camp.asked = false; return null; }
+  if (d > C.packDistance) { packCamp('You go back for your things, pack up your camp, and travel on.'); return null; }
+  if (d > C.askDistance && !camp.asked) { camp.asked = true; toast('Your camp is behind you. Pack up and travel on — or turn back.'); }
+  return d > C.askDistance ? leaveCamp : null;
 }
 
 /* ============================ follow the path (optional) ============================ */
@@ -2532,9 +2572,9 @@ function updateTouchUI() {
   if (!show) return;
   const lbl = interactNow ? (typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label) : '';
   T.act.textContent = lbl; T.act.classList.toggle('hide', !lbl);
-  const atCamp = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8;
+  const atCamp = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius;
   T.rest.classList.toggle('hide', !(siteHere() && siteHere().kind !== 'goal') && !atCamp);
-  T.camp.classList.toggle('hide', camp.on || !!siteHere() || state.inv.wood < 3);
+  T.camp.classList.toggle('hide', camp.on || !!siteHere() || state.inv.wood < TUNING.camp.wood);
   T.follow.classList.toggle('hide', !follow.on && !canFollow());
   T.follow.classList.toggle('on', follow.on); T.follow.textContent = follow.on ? 'following the path · tap to stop' : 'follow the path';
 }
@@ -2607,13 +2647,13 @@ addEventListener('resize', onResize); onResize();
 updateWeather(0, 0, true);
 const clock = new THREE.Clock();
 const STILL = params.has('still') ? +params.get('still') || 3 : 0;
-let frameN = 0, chunkT = 0, hudT = 0, respawnT = 0, lastFrame = 0;
+let frameN = 0, chunkT = 0, hudT = 0, respawnT = 0, lastFrame = 0, testT = 0;
 function frame(now = performance.now()) {
   if (STILL && ++frameN > STILL) { window._ready = true; return; }
   requestAnimationFrame(frame);
   if (Q.fps < 60 && now - lastFrame < 1000 / Q.fps - 4) return;
   lastFrame = now;
-  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const dt = TEST ? 1 / 30 : Math.min(clock.getDelta(), 0.05), t = TEST ? (testT += 1 / 30) : clock.elapsedTime;
   pollGamepad(dt);
   const running = active() && !state.over && !state.sleeping && !mapOpen && !bagOpen && (state.started || PREVIEW);
   const dtGame = running ? dt * RATE : 0;
@@ -2640,7 +2680,7 @@ function frame(now = performance.now()) {
     hudT = 0.2;
     let p = interactNow ? `<b>${keyName('E')}</b>${typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label}` : '';
     if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>${keyName('R')}</b>rest at ${siteHere().name}`;
-    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8) p = `<b>${keyName('R')}</b>rest at your camp`;
+    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius) p = `<b>${keyName('R')}</b>rest at your camp`;
     else if (!interactNow && follow.on) p = `<span style="opacity:.7">following the path · move to take over</span>`;
     if (running && canFollow() && !follow.on) hint('follow', TOUCH ? 'On the path you can let your feet follow it while you look around.' : 'On the path, press F to let your feet follow it while you look around.');
     updateHud(p); updateTouchUI();

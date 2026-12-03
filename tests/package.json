@@ -1,0 +1,7 @@
+{
+  "name": "traveler-tests",
+  "private": true,
+  "type": "module",
+  "description": "Regression tests for Traveler: world generation, rendering and gameplay. Run: npm install && node run.mjs [baseline]",
+  "devDependencies": { "playwright-core": "^1.49.0", "pngjs": "^7.0.0" }
+}

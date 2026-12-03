@@ -26,13 +26,13 @@ function fadeThen(text, fn, hold = 1500) {
 function makeCamp() {
   if (camp.on) return toast('Your camp is already set up.');
   if (siteHere()) return toast('This is already a safe place. You can rest here.');
-  if (state.inv.wood < 3) return toast('You need three pieces of firewood to make camp.');
+  if (state.inv.wood < TUNING.camp.wood) return toast('You need three pieces of firewood to make camp.');
   const fx = player.pos.x - Math.sin(player.yaw) * 2.5, fz = player.pos.z - Math.cos(player.yaw) * 2.5;
   if (pondAt(fx, fz, 1.4) || pondAt(player.pos.x, player.pos.z, 1.2)) return toast('Too close to the water.');
   if (slopeAt(fx, fz) > 0.38) return toast('The ground here is too steep for a camp.');
   fadeThen('You make camp…', () => {
-    state.inv.wood -= 3; state.gameMin += 30;
-    placeCamp(fx, fz, player.yaw, state.gameMin + 14 * 60); sfx('fire');
+    state.inv.wood -= TUNING.camp.wood; state.gameMin += TUNING.camp.setupMinutes;
+    placeCamp(fx, fz, player.yaw, state.gameMin + TUNING.camp.fireHours * 60); sfx('fire');
     toast(W.rain > 0.5 ? 'The fire struggles in the rain, but it catches. Your tent is up.' : 'The fire crackles and your tent is up.');
     hint('camp', TOUCH ? 'Cook a meal at the fire, then rest. A camp keeps you warm, but only safe places remember your journey.' : 'Cook a meal at the fire (E), then rest (R). A camp keeps you warm, but only safe places remember your journey.');
   });
@@ -51,15 +51,15 @@ function packCamp(msg) {
   if (msg) toast(msg);
 }
 function cookMeal() {
-  const n = state.needs, v = state.inv; let need = 100 - n.food, bread = 0, berries = 0;
+  const n = state.needs, v = state.inv, F = TUNING.food; let need = 100 - n.food, bread = 0, berries = 0;
   while (need > 4) {
-    if (v.bread > 0 && (need >= 30 || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + 42); }
-    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + 10); }
+    if (v.bread > 0 && (need >= F.bread || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
+    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + F.cookedBerry); }
     else break;
     need = 100 - n.food;
   }
   if (!bread && !berries) return toast('You have nothing to cook.');
-  n.warmth = Math.min(100, n.warmth + 6); sfx('fire');
+  n.warmth = Math.min(100, n.warmth + F.cookWarmth); sfx('fire');
   const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', berries ? `${berries} ${berries === 1 ? 'berry' : 'berries'}` : ''].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }
@@ -72,10 +72,11 @@ const leaveCamp = { label: 'pack up your camp and travel on', act: () => packCam
 function campInteract() {
   if (!camp.on) return null;
   const d = dist2(player.pos.x, player.pos.z, camp.x, camp.z);
-  if (d < 18) { camp.asked = false; return null; }
-  if (d > 45) { packCamp('You go back for your things, pack up your camp, and travel on.'); return null; }
-  if (d > 22 && !camp.asked) { camp.asked = true; toast('Your camp is behind you. Pack up and travel on — or turn back.'); }
-  return d > 22 ? leaveCamp : null;
+  const C = TUNING.camp;
+  if (d < C.askDistance - 4) { camp.asked = false; return null; }
+  if (d > C.packDistance) { packCamp('You go back for your things, pack up your camp, and travel on.'); return null; }
+  if (d > C.askDistance && !camp.asked) { camp.asked = true; toast('Your camp is behind you. Pack up and travel on — or turn back.'); }
+  return d > C.askDistance ? leaveCamp : null;
 }
 
 /* ============================ follow the path (optional) ============================ */

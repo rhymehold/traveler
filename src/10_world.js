@@ -7,7 +7,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const params = new URLSearchParams(location.search);
-const PREVIEW = params.has('preview'), DEBUG = params.has('debug');
+const PREVIEW = params.has('preview'), DEBUG = params.has('debug'), TEST = params.has('test');
+// ?test makes runs repeatable for the regression tests: seeded Math.random and a fixed frame time (see 90_start.js)
+if (TEST) { let s = 98765; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
 await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 
 /* ============================ noise & helpers ============================ */

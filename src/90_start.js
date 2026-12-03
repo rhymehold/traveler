@@ -10,13 +10,13 @@ addEventListener('resize', onResize); onResize();
 updateWeather(0, 0, true);
 const clock = new THREE.Clock();
 const STILL = params.has('still') ? +params.get('still') || 3 : 0;
-let frameN = 0, chunkT = 0, hudT = 0, respawnT = 0, lastFrame = 0;
+let frameN = 0, chunkT = 0, hudT = 0, respawnT = 0, lastFrame = 0, testT = 0;
 function frame(now = performance.now()) {
   if (STILL && ++frameN > STILL) { window._ready = true; return; }
   requestAnimationFrame(frame);
   if (Q.fps < 60 && now - lastFrame < 1000 / Q.fps - 4) return;
   lastFrame = now;
-  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const dt = TEST ? 1 / 30 : Math.min(clock.getDelta(), 0.05), t = TEST ? (testT += 1 / 30) : clock.elapsedTime;
   pollGamepad(dt);
   const running = active() && !state.over && !state.sleeping && !mapOpen && !bagOpen && (state.started || PREVIEW);
   const dtGame = running ? dt * RATE : 0;
@@ -43,7 +43,7 @@ function frame(now = performance.now()) {
     hudT = 0.2;
     let p = interactNow ? `<b>${keyName('E')}</b>${typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label}` : '';
     if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>${keyName('R')}</b>rest at ${siteHere().name}`;
-    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8) p = `<b>${keyName('R')}</b>rest at your camp`;
+    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius) p = `<b>${keyName('R')}</b>rest at your camp`;
     else if (!interactNow && follow.on) p = `<span style="opacity:.7">following the path · move to take over</span>`;
     if (running && canFollow() && !follow.on) hint('follow', TOUCH ? 'On the path you can let your feet follow it while you look around.' : 'On the path, press F to let your feet follow it while you look around.');
     updateHud(p); updateTouchUI();

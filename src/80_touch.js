@@ -56,9 +56,9 @@ function updateTouchUI() {
   if (!show) return;
   const lbl = interactNow ? (typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label) : '';
   T.act.textContent = lbl; T.act.classList.toggle('hide', !lbl);
-  const atCamp = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8;
+  const atCamp = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius;
   T.rest.classList.toggle('hide', !(siteHere() && siteHere().kind !== 'goal') && !atCamp);
-  T.camp.classList.toggle('hide', camp.on || !!siteHere() || state.inv.wood < 3);
+  T.camp.classList.toggle('hide', camp.on || !!siteHere() || state.inv.wood < TUNING.camp.wood);
   T.follow.classList.toggle('hide', !follow.on && !canFollow());
   T.follow.classList.toggle('on', follow.on); T.follow.textContent = follow.on ? 'following the path · tap to stop' : 'follow the path';
 }
