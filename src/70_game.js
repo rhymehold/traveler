@@ -20,14 +20,42 @@ if (params.has('x')) { player.pos.set(+params.get('x'), 0, +params.get('z')); pl
 if (params.has('yaw')) player.yaw = +params.get('yaw');
 if (params.has('pitch')) player.pitch = +params.get('pitch');
 if (params.has('y')) { player.fly = true; player.pos.y += +params.get('y'); }
-const save = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; } })();
-
-function writeSave() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found })); } catch { }
+// Two kinds of save:
+//  - the journey save (SAVE_KEY): written only when resting at a safe place; "Continue from …"
+//  - the interruption save (SUSPEND_KEY): written when the app is hidden or closed, used once to resume exactly where you were.
+//    It is cleared as soon as the game is visible again or a real save is written, so it can never act as a checkpoint.
+const SUSPEND_KEY = 'traveler.suspend.v1';
+const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const dropKey = k => { try { localStorage.removeItem(k); } catch { } };
+const save = readKey(SAVE_KEY), suspended = readKey(SUSPEND_KEY);
+function snapshot() {
+  return { v: 1, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
+    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted };
 }
+function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
+function writeSuspend() {
+  if (PREVIEW || !state.started || state.over || state.done || state.sleeping) return;
+  const s = snapshot();
+  s.pos = { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch }; s.faint = state.faint;
+  s.camp = camp.on ? { x: camp.x, z: camp.z, yaw: camp.group.rotation.y, until: fire.until } : null;
+  try { localStorage.setItem(SUSPEND_KEY, JSON.stringify(s)); } catch { }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { writeSuspend(); if (TOUCH && state.started && !state.over && !state.done && !state.paused) pauseCard(); }
+  else if (state.started) dropKey(SUSPEND_KEY);
+});
+addEventListener('pagehide', writeSuspend);
 function loadSave(s) {
   Object.assign(state.needs, s.needs); Object.assign(state.inv, s.inv); state.gameMin = s.gameMin; state.dist = s.dist; state.lastSite = s.site; state.found = s.found || [];
-  placeAtSite(s.site); updateWeather(0, 0, true);
+  state.seen = s.seen || {};
+  const today = Math.floor(state.gameMin / 1440);
+  BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });
+  if (s.pilgrim) { pilgrim.done = true; pilgrim.g.visible = false; }
+  if (state.found.includes('cairn') && poi.cairn) addCairnStone(poi.cairn, 0.26);
+  placeAtSite(s.site);
+  if (s.pos) { player.pos.set(s.pos.x, s.pos.y, s.pos.z); player.yaw = s.pos.yaw; player.pitch = s.pos.pitch; state.faint = s.faint || 0; }
+  if (s.camp) restoreCamp(s.camp);
+  updateWeather(0, 0, true);
 }
 
 /* ============================ UI ============================ */
@@ -65,17 +93,19 @@ function pauseCard() {
   $('b-res').onclick = () => { lock(); hideCard(); }; bindQuality();
 }
 function titleCard() {
-  const cont = save ? `<button id="b-cont">Continue from ${siteById[save.site].name}</button>` : '';
+  const cont = suspended ? `<button id="b-cont">Resume where you left off</button>` : save ? `<button id="b-cont">Continue from ${siteById[save.site].name}</button>` : '';
   showCard(`<h1>TRAVELER</h1><div class="sub">a pilgrimage to the Shrine of the Four Winds</div>
     <p style="font-style:italic;color:#6a5f4a">The shrine sits on the mountain at the far end of the valley.<br>Walk there. Eat, drink, keep warm, and rest where it is safe.</p>
-    ${CONTROLS}<div>${cont}<button id="b-new" class="${save ? 'alt' : ''}">${save ? 'Begin anew' : 'Begin the journey'}</button></div>${qualityRow()}`);
+    ${CONTROLS}<div>${cont}<button id="b-new" class="${cont ? 'alt' : ''}">${cont ? 'Begin anew' : 'Begin the journey'}</button></div>${qualityRow()}`);
   bindQuality();
-  if (save) $('b-cont').onclick = () => { loadSave(save); begin(); };
-  $('b-new').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { } begin(true); };
+  if (suspended) $('b-cont').onclick = () => { loadSave(suspended); dropKey(SUSPEND_KEY); begin('resume'); };
+  else if (save) $('b-cont').onclick = () => { loadSave(save); begin(); };
+  $('b-new').onclick = () => { dropKey(SAVE_KEY); dropKey(SUSPEND_KEY); begin(true); };
 }
 function begin(fresh) {
   state.started = true; startAudio(); lock(); hideCard();
-  if (fresh) {
+  if (fresh === 'resume') toast('You pick up where you left off.');
+  else if (fresh) {
     toast('Day 1. You leave Elsmere at first light.');
     toast('The Shrine of the Four Winds waits on the mountain far to the north.');
     toast(TOUCH ? 'Follow the path. The ✦ button opens your map.' : 'Follow the path. Press M to look at your map.');
@@ -204,14 +234,14 @@ function respawnThings() {
 }
 function endCard(html) { state.started = true; if (TOUCH) state.paused = true; else document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
 function gameOver(cause) {
-  state.over = true; try { localStorage.removeItem(SAVE_KEY); } catch { }
+  state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
   const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
   fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
   endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);
 }
 function finish() {
-  state.done = true; sfx('bell'); try { localStorage.removeItem(SAVE_KEY); } catch { }
+  state.done = true; sfx('bell'); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
   setTimeout(() => endCard(`<h2>The bell's voice carries on the wind</h2><div class="sub">You have reached the Shrine of the Four Winds.</div>
     <p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin a new journey</button>`), 2500);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); $('b-stay').onclick = () => { lock(); hideCard(); }; }, 3200);

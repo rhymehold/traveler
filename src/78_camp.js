@@ -32,17 +32,20 @@ function makeCamp() {
   if (slopeAt(fx, fz) > 0.38) return toast('The ground here is too steep for a camp.');
   fadeThen('You make camp…', () => {
     state.inv.wood -= 3; state.gameMin += 30;
-    camp.on = true; camp.x = fx; camp.z = fz; camp.asked = false;
-    // the fire sits between you and the tent; the tent faces the fire
-    fire.on = true; fire.x = fx; fire.z = fz; fire.until = state.gameMin + 14 * 60;
-    fire.group.position.set(fx, groundAt(fx, fz), fz); fire.group.visible = true; fire.flames.forEach(f => f.visible = true);
-    const ang = player.yaw, tx = fx - Math.sin(ang) * 3.6, tz = fz - Math.cos(ang) * 3.6;
-    camp.group.position.set(tx, groundAt(tx, tz) - 0.05, tz); camp.group.rotation.y = ang; camp.group.visible = true;
-    camp.tent = { x: tx, z: tz }; sfx('fire');
+    placeCamp(fx, fz, player.yaw, state.gameMin + 14 * 60); sfx('fire');
     toast(W.rain > 0.5 ? 'The fire struggles in the rain, but it catches. Your tent is up.' : 'The fire crackles and your tent is up.');
     hint('camp', TOUCH ? 'Cook a meal at the fire, then rest. A camp keeps you warm, but only safe places remember your journey.' : 'Cook a meal at the fire (E), then rest (R). A camp keeps you warm, but only safe places remember your journey.');
   });
 }
+function placeCamp(fx, fz, ang, until) {
+  camp.on = true; camp.x = fx; camp.z = fz; camp.asked = false;
+  // the fire sits between you and the tent; the tent faces the fire
+  fire.on = state.gameMin < until; fire.x = fx; fire.z = fz; fire.until = until;
+  fire.group.position.set(fx, groundAt(fx, fz), fz); fire.group.visible = true; fire.flames.forEach(f => f.visible = fire.on);
+  const tx = fx - Math.sin(ang) * 3.6, tz = fz - Math.cos(ang) * 3.6;
+  camp.group.position.set(tx, groundAt(tx, tz) - 0.05, tz); camp.group.rotation.y = ang; camp.group.visible = true;
+}
+function restoreCamp(c) { placeCamp(c.x, c.z, c.yaw, c.until); }
 function packCamp(msg) {
   camp.on = false; camp.group.visible = false; fire.on = false; fire.group.visible = false; fire.light.intensity = 0;
   if (msg) toast(msg);
