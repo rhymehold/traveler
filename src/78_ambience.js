@@ -65,7 +65,7 @@ const amb = {
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
   },
-  voice(pan, gain, lowpass) {   // a short-lived output chain: gain → (lowpass) → pan → bus
+  voice(pan, lowpass) {   // a short-lived output chain: gain → (lowpass) → pan → bus
     const ctx = audio.ctx, g = ctx.createGain(), p = ctx.createStereoPanner(); p.pan.value = pan; g.gain.value = 0;
     if (lowpass) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lowpass; g.connect(f).connect(p); } else g.connect(p);
     p.connect(this.bus); return g;
@@ -78,7 +78,7 @@ const amb = {
   },
   bird() {
     if (!this.ready || audio.muted) return;
-    const ctx = audio.ctx, far = Math.random(), out = this.voice((Math.random() * 2 - 1) * 0.9, 0, far > 0.6 ? 2500 : 0), t = ctx.currentTime + 0.02;
+    const ctx = audio.ctx, far = Math.random(), out = this.voice((Math.random() * 2 - 1) * 0.9, far > 0.6 ? 2500 : 0), t = ctx.currentTime + 0.02;
     out.gain.value = 0.05 * (1 - far * 0.75); const kind = Math.floor(Math.random() * 5);
     if (kind === 0) { const n = 2 + Math.floor(Math.random() * 3), f = 3000 + Math.random() * 1200; for (let i = 0; i < n; i++) this.tone(out, t + i * 0.13, 0.07, f, f * 1.25, 0.8); }
     else if (kind === 1) { const f = 2600 + Math.random() * 800; for (let i = 0; i < 10; i++) this.tone(out, t + i * 0.055, 0.04, i % 2 ? f : f * 1.18, f * 1.1, 0.6); }
@@ -89,22 +89,22 @@ const amb = {
   owl() {
     if (!this.ready || audio.muted) return;
     if (buf.owl) { playSample('owl', { gain: 0.5, pan: (Math.random() * 2 - 1) * 0.8, lowpass: 2400, rate: 0.96 + Math.random() * 0.08 }); return; }
-    const out = this.voice((Math.random() * 2 - 1) * 0.8, 0, 900), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.07;
+    const out = this.voice((Math.random() * 2 - 1) * 0.8, 900), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.07;
     this.tone(out, t, 0.45, 390, 360, 0.8); this.tone(out, t + 0.75, 0.2, 380, 370, 0.6); this.tone(out, t + 1.0, 0.55, 385, 340, 0.7);
   },
   plip(d, pan, k = 1) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 10) * k; if (g < 0.02) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime + 0.01, f = 500 + Math.random() * 500; out.gain.value = 0.06 * g;
+    const out = this.voice(pan), t = audio.ctx.currentTime + 0.01, f = 500 + Math.random() * 500; out.gain.value = 0.06 * g;
     this.tone(out, t, 0.09, f, f * 2.4, 0.8); if (k > 1) burst(900, 'bandpass', 0.025 * g, 0.25, 1.5);
   },
   chime(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 14); if (g < 0.03) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime + 0.01, f = [880, 988, 1175, 1319, 1568, 1760][Math.floor(Math.random() * 6)]; out.gain.value = 0.05 * g;
+    const out = this.voice(pan), t = audio.ctx.currentTime + 0.01, f = [880, 988, 1175, 1319, 1568, 1760][Math.floor(Math.random() * 6)]; out.gain.value = 0.05 * g;
     this.tone(out, t, 2.4, f, f * 0.998, 0.6); this.tone(out, t, 1.4, f * 2.76, f * 2.75, 0.18);
   },
   baa(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 12); if (g < 0.04) return;
-    const ctx = audio.ctx, out = this.voice(pan, 0, 1800), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
+    const ctx = audio.ctx, out = this.voice(pan, 1800), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
     out.gain.value = 0.06 * g; o.type = 'sawtooth'; const f = 260 + Math.random() * 90; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.9, t + 0.7);
     vib.frequency.value = 7; vg.gain.value = f * 0.05; vib.connect(vg).connect(o.frequency);
     const form = ctx.createBiquadFilter(); form.type = 'bandpass'; form.frequency.value = 900; form.Q.value = 2;
@@ -113,7 +113,7 @@ const amb = {
   },
   tinkle(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
+    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
     this.tone(out, t, 0.35, f, f, 0.7); this.tone(out, t + 0.12, 0.3, f * 1.02, f, 0.5);
   },
   flutter(d, pan) {
@@ -162,6 +162,5 @@ function updateLife(dt, dtGame, running) {
   updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateBirds(dt); updateRings(dt);
   updateShootingStar(dt); updateRainbow(); updateSmoke();
   for (const h of poiAnim) { h.rotation.x = Math.sin(U.uTime.value * (1.3 + W.wind) + h.id) * 0.25 * W.wind; h.rotation.z = Math.cos(U.uTime.value * 1.1 + h.id * 0.7) * 0.15 * W.wind; }
-  if (poi.paintings) poi.paintings.mat.opacity = 0.85;
   updateAmbience(dt);
 }

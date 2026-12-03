@@ -25,10 +25,9 @@
   .card button.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
   .card button:hover { filter: brightness(1.15); }
   .card p { line-height: 1.5; }
-  #hud, #inv, #needs, #prompt, #toast { position: fixed; z-index: 5; color: #fbf6e9; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
+  #hud, #needs, #prompt, #toast { position: fixed; z-index: 5; color: #fbf6e9; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
     font-family: "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; transition: opacity .6s; }
   #hud { left: 18px; bottom: 14px; font-size: 15px; line-height: 1.5; }
-  #inv { right: 18px; bottom: 14px; font-size: 14px; text-align: right; line-height: 1.6; }
   #needs { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 22px; }
   .need { width: 96px; font-size: 12px; text-align: center; }
   .bar { height: 5px; background: rgba(251,246,233,.25); border-radius: 3px; overflow: hidden; margin-top: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
@@ -70,7 +69,6 @@
   #t-top { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
   #t-follow { left: 50%; transform: translateX(-50%); bottom: 64px; }
   body.touch #hud { top: 10px; bottom: auto; left: calc(14px + env(safe-area-inset-left)); font-size: 13px; }
-  body.touch #inv { top: 64px; bottom: auto; right: calc(16px + env(safe-area-inset-right)); font-size: 12px; }
   body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; }
   body.touch #prompt, body.touch #dot { display: none; }
   body.touch #toast { font-size: 15px; top: 16%; max-width: 70vw; }
@@ -90,7 +88,6 @@
   .bb { background: #4a5a48; color: #fbf6e9; border-radius: 4px; padding: .45em 1.2em; font-style: italic; cursor: pointer; } .bb.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
   .card button.focus, .bb.focus { outline: 3px solid #e0b964; outline-offset: 2px; }
   body.pad #touch { display: none !important; } body.pad #prompt { display: block; }
-  #inv { display: none; }
 </style>
 </head>
 <body>
@@ -99,7 +96,7 @@
   <div class="sub">a pilgrimage to the Shrine of the Four Winds</div>
   <div id="loading" style="font-style:italic;color:#8a7a5a">shaping the valley…</div>
 </div></div>
-<div id="hud"></div><div id="inv"></div><div id="prompt"></div><div id="toast"></div><div id="dot"></div>
+<div id="hud"></div><div id="prompt"></div><div id="toast"></div><div id="dot"></div>
 <div id="needs">
   <div class="need" id="n-food">food<div class="bar"><div class="fill" style="background:#e0b964"></div></div></div>
   <div class="need" id="n-water">water<div class="bar"><div class="fill" style="background:#7fd0d0"></div></div></div>

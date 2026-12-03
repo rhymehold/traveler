@@ -1,7 +1,7 @@
 
 /* ============================ UI ============================ */
 const $ = id => document.getElementById(id);
-const overlay = $('overlay'), card = $('card'), hud = $('hud'), invEl = $('inv'), promptEl = $('prompt'), toastEl = $('toast'), fadeEl = $('fade');
+const overlay = $('overlay'), card = $('card'), hud = $('hud'), promptEl = $('prompt'), toastEl = $('toast'), fadeEl = $('fade');
 let toastQ = [], toastT = 0;
 function toast(msg) { if (!toastQ.includes(msg)) toastQ.push(msg); }
 function hint(id, msg) { if (state.seen[id]) return; state.seen[id] = true; toast(msg); }
@@ -61,11 +61,9 @@ const needEls = ['food', 'water', 'warmth'].map(n => ({ n, el: $('n-' + n), fill
 let hudOn = true;
 function updateHud(promptText) {
   const show = hudOn && state.started && !state.over && !state.done;
-  for (const e of [hud, invEl, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
+  for (const e of [hud, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
   hud.innerHTML = timeLabel() + (siteHere() ? `<br><span style="opacity:.75">${capital(siteHere().name)} · a safe place</span>` : '');
   for (const { n, el, fill } of needEls) { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
-  const sk = Math.round(state.inv.skin / 25);
-  invEl.innerHTML = `bread ${state.inv.bread} · berries ${state.inv.berries} · firewood ${state.inv.wood}<br>waterskin ${'●'.repeat(sk)}${'○'.repeat(4 - sk)}<br><span style="opacity:.6;font-size:12px">${(state.dist / 1000).toFixed(2)} km walked</span>`;
   promptEl.innerHTML = promptText || '';
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);

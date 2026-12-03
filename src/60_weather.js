@@ -191,7 +191,7 @@ function updateSky() {
   waterU.uLight.value.copy(env.sky).multiplyScalar(env.hi / Math.PI * 0.75).add(cA.copy(env.sun).multiplyScalar(env.si / Math.PI * 0.55));
   waterU.uSkyRef.value.copy(env.hor).lerp(env.top, 0.4);
   cloudU.uLit.value.copy(env.cl); cloudU.uShade.value.copy(env.cs); cloudU.uHaze.value.copy(env.hor);
-  rangeU.uHaze.value.copy(env.hor); rangeU.uTint.value.copy(env.top).lerp(cA.set(0x46566e).multiplyScalar(1 - nightF * 0.7), 0.55);
+  rangeU.uHaze.value.copy(env.hor);
   rangeU.uVis.value = smooth(0.1, 0.6, W.fog);
   rainU.uRainCol.value.copy(env.hor).lerp(cA.setRGB(0.8, 0.85, 0.9), 0.4);
   starMat.opacity = smooth(0.3, 1, nightF) * (1 - W.cover * 0.9);

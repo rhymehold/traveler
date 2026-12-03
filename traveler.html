@@ -25,10 +25,9 @@
   .card button.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
   .card button:hover { filter: brightness(1.15); }
   .card p { line-height: 1.5; }
-  #hud, #inv, #needs, #prompt, #toast { position: fixed; z-index: 5; color: #fbf6e9; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
+  #hud, #needs, #prompt, #toast { position: fixed; z-index: 5; color: #fbf6e9; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
     font-family: "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; transition: opacity .6s; }
   #hud { left: 18px; bottom: 14px; font-size: 15px; line-height: 1.5; }
-  #inv { right: 18px; bottom: 14px; font-size: 14px; text-align: right; line-height: 1.6; }
   #needs { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 22px; }
   .need { width: 96px; font-size: 12px; text-align: center; }
   .bar { height: 5px; background: rgba(251,246,233,.25); border-radius: 3px; overflow: hidden; margin-top: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
@@ -70,7 +69,6 @@
   #t-top { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
   #t-follow { left: 50%; transform: translateX(-50%); bottom: 64px; }
   body.touch #hud { top: 10px; bottom: auto; left: calc(14px + env(safe-area-inset-left)); font-size: 13px; }
-  body.touch #inv { top: 64px; bottom: auto; right: calc(16px + env(safe-area-inset-right)); font-size: 12px; }
   body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; }
   body.touch #prompt, body.touch #dot { display: none; }
   body.touch #toast { font-size: 15px; top: 16%; max-width: 70vw; }
@@ -90,7 +88,6 @@
   .bb { background: #4a5a48; color: #fbf6e9; border-radius: 4px; padding: .45em 1.2em; font-style: italic; cursor: pointer; } .bb.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
   .card button.focus, .bb.focus { outline: 3px solid #e0b964; outline-offset: 2px; }
   body.pad #touch { display: none !important; } body.pad #prompt { display: block; }
-  #inv { display: none; }
 </style>
 </head>
 <body>
@@ -99,7 +96,7 @@
   <div class="sub">a pilgrimage to the Shrine of the Four Winds</div>
   <div id="loading" style="font-style:italic;color:#8a7a5a">shaping the valley…</div>
 </div></div>
-<div id="hud"></div><div id="inv"></div><div id="prompt"></div><div id="toast"></div><div id="dot"></div>
+<div id="hud"></div><div id="prompt"></div><div id="toast"></div><div id="dot"></div>
 <div id="needs">
   <div class="need" id="n-food">food<div class="bar"><div class="fill" style="background:#e0b964"></div></div></div>
   <div class="need" id="n-water">water<div class="bar"><div class="fill" style="background:#7fd0d0"></div></div></div>
@@ -491,6 +488,13 @@ const U = {
   uPlayer: { value: new THREE.Vector3() }, uWind: { value: WIND.clone() }, uWindStr: { value: 0.6 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSun: { value: new THREE.Color() }, uAmbient: { value: new THREE.Color() }, uNight: { value: 0 }, uRain: { value: 0 },
 };
+// value noise shared by every shader: hash → vnoise → vfbm (5 octaves)
+const NOISE_GLSL = /* glsl */`
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float vfbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s; }
+`;
 const GLSL = /* glsl */`
 uniform sampler2D uHeight;
 const vec2 WO = vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)}); const float WC = ${CELL.toFixed(3)}; const vec2 WN = vec2(${NX.toFixed(1)}, ${NZ.toFixed(1)});
@@ -502,9 +506,7 @@ float hAt(vec2 p) {
   return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
 }
 vec2 uvAt(vec2 p) { return ((p - WO) / WC + 0.5) / WN; }
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+${NOISE_GLSL}
 float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }
 `;
 const withFog = u => ({ ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...u });
@@ -512,30 +514,14 @@ const withFog = u => ({ ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...
 /* ============================ sky, stars, far ranges ============================ */
 const skyU = { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
   uSunPos: { value: new THREE.Vector3() }, uMoonPos: { value: new THREE.Vector3() }, uNight: U.uNight, uCover: { value: 0 } };
-const sky = new THREE.Mesh(new THREE.SphereGeometry(5200, 48, 24), new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, uniforms: skyU,
-  vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: /* glsl */`
-    uniform vec3 uTop, uHor, uSunCol, uSunPos, uMoonPos; uniform float uNight, uCover; varying vec3 vP;
-    void main() {
-      vec3 d = normalize(vP); float h = d.y;
-      vec3 c = mix(uHor, uTop, smoothstep(-0.02, 0.55, h));
-      c = mix(c, uHor * 0.92, smoothstep(0.0, -0.2, h));
-      float s = max(dot(d, normalize(uSunPos)), 0.0), vis = (1.0 - uNight) * (1.0 - uCover * 0.85);
-      c += uSunCol * (pow(s, 6.0) * 0.28 + pow(s, 48.0) * 0.4) * vis;
-      c += uSunCol * smoothstep(0.9993, 0.9996, s) * 3.0 * (1.0 - uCover * 0.95);
-      float m = max(dot(d, normalize(uMoonPos)), 0.0);
-      c += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9994, 0.9996, m) * 1.4 + pow(m, 30.0) * 0.08) * uNight * (1.0 - uCover * 0.9);
-      gl_FragColor = vec4(c, 1.0);
-    }`
-}));
+const sky = new THREE.Mesh(new THREE.SphereGeometry(5200, 48, 24));   // its painted material is set in 65_paintsky.js
 sky.renderOrder = -2; sky.frustumCulled = false; scene.add(sky);
 const starGeo = new THREE.BufferGeometry();
 { const p = []; for (let i = 0; i < 1800; i++) { const v = new THREE.Vector3(rand() - .5, rand() * .9 + .03, rand() - .5).normalize().multiplyScalar(5000); p.push(v.x, v.y, v.z); } starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
 const starMat = new THREE.PointsMaterial({ color: 0xfff8e8, size: 1.6, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false });
 const stars = new THREE.Points(starGeo, starMat); stars.renderOrder = -1; scene.add(stars);
 
-const rangeU = { uHaze: { value: new THREE.Color() }, uTint: { value: new THREE.Color() }, uVis: { value: 1 } };
+const rangeU = { uHaze: { value: new THREE.Color() }, uVis: { value: 1 } };
 // (the distant painted ranges live in 65_paintsky.js)
 
 /* ============================ lights ============================ */
@@ -1182,7 +1168,7 @@ function updateSky() {
   waterU.uLight.value.copy(env.sky).multiplyScalar(env.hi / Math.PI * 0.75).add(cA.copy(env.sun).multiplyScalar(env.si / Math.PI * 0.55));
   waterU.uSkyRef.value.copy(env.hor).lerp(env.top, 0.4);
   cloudU.uLit.value.copy(env.cl); cloudU.uShade.value.copy(env.cs); cloudU.uHaze.value.copy(env.hor);
-  rangeU.uHaze.value.copy(env.hor); rangeU.uTint.value.copy(env.top).lerp(cA.set(0x46566e).multiplyScalar(1 - nightF * 0.7), 0.55);
+  rangeU.uHaze.value.copy(env.hor);
   rangeU.uVis.value = smooth(0.1, 0.6, W.fog);
   rainU.uRainCol.value.copy(env.hor).lerp(cA.setRGB(0.8, 0.85, 0.9), 0.4);
   starMat.opacity = smooth(0.3, 1, nightF) * (1 - W.cover * 0.9);
@@ -1206,17 +1192,11 @@ function timeLabel() {
 // 3) A ring of painted cloud banks on the horizon, revealed by cloud cover.
 // All of it is greyscale "paint" coloured live from the time-of-day / weather palette.
 
-const PAINT_NOISE = /* glsl */`
-float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
-float pf(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * pn(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s; }
-`;
 const paintSkyU = { ...skyU, uTime: U.uTime, uWind: U.uWind, uRain: U.uRain, uCloudLit: cloudU.uLit, uCloudShade: cloudU.uShade, uSunDirLit: U.uSunDir };
 sky.material = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, uniforms: paintSkyU,
   vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: PAINT_NOISE + /* glsl */`
+  fragmentShader: NOISE_GLSL + /* glsl */`
     uniform vec3 uTop, uHor, uSunCol, uSunPos, uMoonPos, uCloudLit, uCloudShade; uniform float uNight, uCover, uTime, uRain; uniform vec2 uWind; varying vec3 vP;
     void main() {
       vec3 d = normalize(vP); float h = d.y;
@@ -1224,26 +1204,26 @@ sky.material = new THREE.ShaderMaterial({
       vec2 w = normalize(uWind);
       vec2 q = vec2(dot(sp, w), dot(sp, vec2(-w.y, w.x)));
       // brushed gradient: the band edges wander like strokes of a wide brush
-      float stroke = pf(q * vec2(0.35, 2.2) + 4.0);
+      float stroke = vfbm(q * vec2(0.35, 2.2) + 4.0);
       float hw = h + (stroke - 0.5) * 0.07;
       vec3 mid = mix(uHor, uTop, 0.5);
       vec3 c = mix(uHor, mid, smoothstep(-0.03, 0.2, hw));
       c = mix(c, uTop, smoothstep(0.16, 0.62, hw));
       c += uSunCol * 0.06 * exp(-abs(h) * 12.0) * (1.0 - uNight) * (1.0 - uCover * 0.6);
       c = mix(c, uHor * 0.92, smoothstep(0.0, -0.2, h));
-      c *= 0.975 + 0.05 * pf(q * vec2(3.0, 22.0));                       // fine brush grain
+      c *= 0.975 + 0.05 * vfbm(q * vec2(3.0, 22.0));                       // fine brush grain
       // sun & moon
       float s = max(dot(d, normalize(uSunPos)), 0.0);
       float m = max(dot(d, normalize(uMoonPos)), 0.0);
       // painted high cloud, drifting with the wind
       vec2 cq = q * 0.32 - vec2(uTime * 0.006, 0.0);
-      float ci = pf(cq * vec2(1.0, 3.2)) * 0.75 + pf(cq * vec2(2.6, 7.0) + 9.0) * 0.35;
+      float ci = vfbm(cq * vec2(1.0, 3.2)) * 0.75 + vfbm(cq * vec2(2.6, 7.0) + 9.0) * 0.35;
       float thr = mix(0.78, 0.42, uCover);
       ci = smoothstep(thr, thr + 0.18, ci) * smoothstep(0.03, 0.3, h);
       float glow = pow(s, 4.0) * (1.0 - uNight);
-      vec3 cc = mix(uCloudShade, uCloudLit, 0.55 + 0.45 * smoothstep(0.4, 0.8, pf(cq * vec2(1.2, 3.0) + 2.0))) + uSunCol * glow * 0.35;
+      vec3 cc = mix(uCloudShade, uCloudLit, 0.55 + 0.45 * smoothstep(0.4, 0.8, vfbm(cq * vec2(1.2, 3.0) + 2.0))) + uSunCol * glow * 0.35;
       // overcast sheet for heavy weather
-      float ov = smoothstep(0.62, 1.0, uCover) * smoothstep(-0.08, 0.15, h) * (0.65 + 0.35 * pf(cq * 0.6 + 3.0));
+      float ov = smoothstep(0.62, 1.0, uCover) * smoothstep(-0.08, 0.15, h) * (0.65 + 0.35 * vfbm(cq * 0.6 + 3.0));
       float sunVis = (1.0 - ci * 0.85) * (1.0 - ov * 0.95);
       c += uSunCol * (pow(s, 6.0) * 0.26 + pow(s, 48.0) * 0.4) * (1.0 - uNight) * (1.0 - uCover * 0.8);
       c += uSunCol * smoothstep(0.9993, 0.9996, s) * 3.0 * sunVis;
@@ -1498,7 +1478,7 @@ function updateAudio() {
 
 /* ============================ UI ============================ */
 const $ = id => document.getElementById(id);
-const overlay = $('overlay'), card = $('card'), hud = $('hud'), invEl = $('inv'), promptEl = $('prompt'), toastEl = $('toast'), fadeEl = $('fade');
+const overlay = $('overlay'), card = $('card'), hud = $('hud'), promptEl = $('prompt'), toastEl = $('toast'), fadeEl = $('fade');
 let toastQ = [], toastT = 0;
 function toast(msg) { if (!toastQ.includes(msg)) toastQ.push(msg); }
 function hint(id, msg) { if (state.seen[id]) return; state.seen[id] = true; toast(msg); }
@@ -1558,11 +1538,9 @@ const needEls = ['food', 'water', 'warmth'].map(n => ({ n, el: $('n-' + n), fill
 let hudOn = true;
 function updateHud(promptText) {
   const show = hudOn && state.started && !state.over && !state.done;
-  for (const e of [hud, invEl, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
+  for (const e of [hud, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
   hud.innerHTML = timeLabel() + (siteHere() ? `<br><span style="opacity:.75">${capital(siteHere().name)} · a safe place</span>` : '');
   for (const { n, el, fill } of needEls) { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
-  const sk = Math.round(state.inv.skin / 25);
-  invEl.innerHTML = `bread ${state.inv.bread} · berries ${state.inv.berries} · firewood ${state.inv.wood}<br>waterskin ${'●'.repeat(sk)}${'○'.repeat(4 - sk)}<br><span style="opacity:.6;font-size:12px">${(state.dist / 1000).toFixed(2)} km walked</span>`;
   promptEl.innerHTML = promptText || '';
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);
@@ -1994,7 +1972,7 @@ const build = {
     for (let i = 0; i < 26; i++) { const x = 40 + Math.random() * 430, y = 255 + Math.random() * 55, a = Math.random() * 0.6 - 0.3; c.save(); c.translate(x, y); c.rotate(a); c.globalAlpha = 0.35 + Math.random() * 0.4;
       c.beginPath(); c.ellipse(0, 0, 7, 9, 0, 0, 7); c.fill(); for (let f = 0; f < 5; f++) { c.beginPath(); c.ellipse((f - 2) * 4.2, -12 - (f === 2 ? 3 : 0), 1.8, 4.5, (f - 2) * 0.2, 0, 7); c.fill(); } c.restore(); }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xb8a690 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, depthWrite: false, color: 0xb8a690 }));
     const back = HOLLOW.open + Math.PI, bx = Math.sin(back) * 3.3, bz = Math.cos(back) * 3.3;
     m.position.set(HOLLOW.x + bx, groundAt(HOLLOW.x, HOLLOW.z) + 2.2, HOLLOW.z + bz); m.lookAt(HOLLOW.x, m.position.y, HOLLOW.z);
     p.mat = m.material; return m;
@@ -2303,7 +2281,7 @@ const amb = {
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
   },
-  voice(pan, gain, lowpass) {   // a short-lived output chain: gain → (lowpass) → pan → bus
+  voice(pan, lowpass) {   // a short-lived output chain: gain → (lowpass) → pan → bus
     const ctx = audio.ctx, g = ctx.createGain(), p = ctx.createStereoPanner(); p.pan.value = pan; g.gain.value = 0;
     if (lowpass) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lowpass; g.connect(f).connect(p); } else g.connect(p);
     p.connect(this.bus); return g;
@@ -2316,7 +2294,7 @@ const amb = {
   },
   bird() {
     if (!this.ready || audio.muted) return;
-    const ctx = audio.ctx, far = Math.random(), out = this.voice((Math.random() * 2 - 1) * 0.9, 0, far > 0.6 ? 2500 : 0), t = ctx.currentTime + 0.02;
+    const ctx = audio.ctx, far = Math.random(), out = this.voice((Math.random() * 2 - 1) * 0.9, far > 0.6 ? 2500 : 0), t = ctx.currentTime + 0.02;
     out.gain.value = 0.05 * (1 - far * 0.75); const kind = Math.floor(Math.random() * 5);
     if (kind === 0) { const n = 2 + Math.floor(Math.random() * 3), f = 3000 + Math.random() * 1200; for (let i = 0; i < n; i++) this.tone(out, t + i * 0.13, 0.07, f, f * 1.25, 0.8); }
     else if (kind === 1) { const f = 2600 + Math.random() * 800; for (let i = 0; i < 10; i++) this.tone(out, t + i * 0.055, 0.04, i % 2 ? f : f * 1.18, f * 1.1, 0.6); }
@@ -2327,22 +2305,22 @@ const amb = {
   owl() {
     if (!this.ready || audio.muted) return;
     if (buf.owl) { playSample('owl', { gain: 0.5, pan: (Math.random() * 2 - 1) * 0.8, lowpass: 2400, rate: 0.96 + Math.random() * 0.08 }); return; }
-    const out = this.voice((Math.random() * 2 - 1) * 0.8, 0, 900), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.07;
+    const out = this.voice((Math.random() * 2 - 1) * 0.8, 900), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.07;
     this.tone(out, t, 0.45, 390, 360, 0.8); this.tone(out, t + 0.75, 0.2, 380, 370, 0.6); this.tone(out, t + 1.0, 0.55, 385, 340, 0.7);
   },
   plip(d, pan, k = 1) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 10) * k; if (g < 0.02) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime + 0.01, f = 500 + Math.random() * 500; out.gain.value = 0.06 * g;
+    const out = this.voice(pan), t = audio.ctx.currentTime + 0.01, f = 500 + Math.random() * 500; out.gain.value = 0.06 * g;
     this.tone(out, t, 0.09, f, f * 2.4, 0.8); if (k > 1) burst(900, 'bandpass', 0.025 * g, 0.25, 1.5);
   },
   chime(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 14); if (g < 0.03) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime + 0.01, f = [880, 988, 1175, 1319, 1568, 1760][Math.floor(Math.random() * 6)]; out.gain.value = 0.05 * g;
+    const out = this.voice(pan), t = audio.ctx.currentTime + 0.01, f = [880, 988, 1175, 1319, 1568, 1760][Math.floor(Math.random() * 6)]; out.gain.value = 0.05 * g;
     this.tone(out, t, 2.4, f, f * 0.998, 0.6); this.tone(out, t, 1.4, f * 2.76, f * 2.75, 0.18);
   },
   baa(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 12); if (g < 0.04) return;
-    const ctx = audio.ctx, out = this.voice(pan, 0, 1800), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
+    const ctx = audio.ctx, out = this.voice(pan, 1800), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), vib = ctx.createOscillator(), vg = ctx.createGain();
     out.gain.value = 0.06 * g; o.type = 'sawtooth'; const f = 260 + Math.random() * 90; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.9, t + 0.7);
     vib.frequency.value = 7; vg.gain.value = f * 0.05; vib.connect(vg).connect(o.frequency);
     const form = ctx.createBiquadFilter(); form.type = 'bandpass'; form.frequency.value = 900; form.Q.value = 2;
@@ -2351,7 +2329,7 @@ const amb = {
   },
   tinkle(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
-    const out = this.voice(pan, 0), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
+    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
     this.tone(out, t, 0.35, f, f, 0.7); this.tone(out, t + 0.12, 0.3, f * 1.02, f, 0.5);
   },
   flutter(d, pan) {
@@ -2400,7 +2378,6 @@ function updateLife(dt, dtGame, running) {
   updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateBirds(dt); updateRings(dt);
   updateShootingStar(dt); updateRainbow(); updateSmoke();
   for (const h of poiAnim) { h.rotation.x = Math.sin(U.uTime.value * (1.3 + W.wind) + h.id) * 0.25 * W.wind; h.rotation.z = Math.cos(U.uTime.value * 1.1 + h.id * 0.7) * 0.15 * W.wind; }
-  if (poi.paintings) poi.paintings.mat.opacity = 0.85;
   updateAmbience(dt);
 }
 

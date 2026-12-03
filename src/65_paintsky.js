@@ -5,17 +5,11 @@
 // 3) A ring of painted cloud banks on the horizon, revealed by cloud cover.
 // All of it is greyscale "paint" coloured live from the time-of-day / weather palette.
 
-const PAINT_NOISE = /* glsl */`
-float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float pn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(ph(i), ph(i + vec2(1, 0)), f.x), mix(ph(i + vec2(0, 1)), ph(i + vec2(1, 1)), f.x), f.y); }
-float pf(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * pn(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s; }
-`;
 const paintSkyU = { ...skyU, uTime: U.uTime, uWind: U.uWind, uRain: U.uRain, uCloudLit: cloudU.uLit, uCloudShade: cloudU.uShade, uSunDirLit: U.uSunDir };
 sky.material = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, uniforms: paintSkyU,
   vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: PAINT_NOISE + /* glsl */`
+  fragmentShader: NOISE_GLSL + /* glsl */`
     uniform vec3 uTop, uHor, uSunCol, uSunPos, uMoonPos, uCloudLit, uCloudShade; uniform float uNight, uCover, uTime, uRain; uniform vec2 uWind; varying vec3 vP;
     void main() {
       vec3 d = normalize(vP); float h = d.y;
@@ -23,26 +17,26 @@ sky.material = new THREE.ShaderMaterial({
       vec2 w = normalize(uWind);
       vec2 q = vec2(dot(sp, w), dot(sp, vec2(-w.y, w.x)));
       // brushed gradient: the band edges wander like strokes of a wide brush
-      float stroke = pf(q * vec2(0.35, 2.2) + 4.0);
+      float stroke = vfbm(q * vec2(0.35, 2.2) + 4.0);
       float hw = h + (stroke - 0.5) * 0.07;
       vec3 mid = mix(uHor, uTop, 0.5);
       vec3 c = mix(uHor, mid, smoothstep(-0.03, 0.2, hw));
       c = mix(c, uTop, smoothstep(0.16, 0.62, hw));
       c += uSunCol * 0.06 * exp(-abs(h) * 12.0) * (1.0 - uNight) * (1.0 - uCover * 0.6);
       c = mix(c, uHor * 0.92, smoothstep(0.0, -0.2, h));
-      c *= 0.975 + 0.05 * pf(q * vec2(3.0, 22.0));                       // fine brush grain
+      c *= 0.975 + 0.05 * vfbm(q * vec2(3.0, 22.0));                       // fine brush grain
       // sun & moon
       float s = max(dot(d, normalize(uSunPos)), 0.0);
       float m = max(dot(d, normalize(uMoonPos)), 0.0);
       // painted high cloud, drifting with the wind
       vec2 cq = q * 0.32 - vec2(uTime * 0.006, 0.0);
-      float ci = pf(cq * vec2(1.0, 3.2)) * 0.75 + pf(cq * vec2(2.6, 7.0) + 9.0) * 0.35;
+      float ci = vfbm(cq * vec2(1.0, 3.2)) * 0.75 + vfbm(cq * vec2(2.6, 7.0) + 9.0) * 0.35;
       float thr = mix(0.78, 0.42, uCover);
       ci = smoothstep(thr, thr + 0.18, ci) * smoothstep(0.03, 0.3, h);
       float glow = pow(s, 4.0) * (1.0 - uNight);
-      vec3 cc = mix(uCloudShade, uCloudLit, 0.55 + 0.45 * smoothstep(0.4, 0.8, pf(cq * vec2(1.2, 3.0) + 2.0))) + uSunCol * glow * 0.35;
+      vec3 cc = mix(uCloudShade, uCloudLit, 0.55 + 0.45 * smoothstep(0.4, 0.8, vfbm(cq * vec2(1.2, 3.0) + 2.0))) + uSunCol * glow * 0.35;
       // overcast sheet for heavy weather
-      float ov = smoothstep(0.62, 1.0, uCover) * smoothstep(-0.08, 0.15, h) * (0.65 + 0.35 * pf(cq * 0.6 + 3.0));
+      float ov = smoothstep(0.62, 1.0, uCover) * smoothstep(-0.08, 0.15, h) * (0.65 + 0.35 * vfbm(cq * 0.6 + 3.0));
       float sunVis = (1.0 - ci * 0.85) * (1.0 - ov * 0.95);
       c += uSunCol * (pow(s, 6.0) * 0.26 + pow(s, 48.0) * 0.4) * (1.0 - uNight) * (1.0 - uCover * 0.8);
       c += uSunCol * smoothstep(0.9993, 0.9996, s) * 3.0 * sunVis;

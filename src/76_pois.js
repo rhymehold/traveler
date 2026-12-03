@@ -159,7 +159,7 @@ const build = {
     for (let i = 0; i < 26; i++) { const x = 40 + Math.random() * 430, y = 255 + Math.random() * 55, a = Math.random() * 0.6 - 0.3; c.save(); c.translate(x, y); c.rotate(a); c.globalAlpha = 0.35 + Math.random() * 0.4;
       c.beginPath(); c.ellipse(0, 0, 7, 9, 0, 0, 7); c.fill(); for (let f = 0; f < 5; f++) { c.beginPath(); c.ellipse((f - 2) * 4.2, -12 - (f === 2 ? 3 : 0), 1.8, 4.5, (f - 2) * 0.2, 0, 7); c.fill(); } c.restore(); }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0xb8a690 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, depthWrite: false, color: 0xb8a690 }));
     const back = HOLLOW.open + Math.PI, bx = Math.sin(back) * 3.3, bz = Math.cos(back) * 3.3;
     m.position.set(HOLLOW.x + bx, groundAt(HOLLOW.x, HOLLOW.z) + 2.2, HOLLOW.z + bz); m.lookAt(HOLLOW.x, m.position.y, HOLLOW.z);
     p.mat = m.material; return m;
