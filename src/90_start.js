@@ -17,7 +17,8 @@ function frame(now = performance.now()) {
   if (Q.fps < 60 && now - lastFrame < 1000 / Q.fps - 4) return;
   lastFrame = now;
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  const running = active() && !state.over && !state.sleeping && !mapOpen && (state.started || PREVIEW);
+  pollGamepad(dt);
+  const running = active() && !state.over && !state.sleeping && !mapOpen && !bagOpen && (state.started || PREVIEW);
   const dtGame = running ? dt * RATE : 0;
   state.gameMin += dtGame;
   U.uTime.value = t; grade.uniforms.uTime.value = t;
@@ -40,9 +41,9 @@ function frame(now = performance.now()) {
   interactNow = running ? findInteract() : null;
   if ((hudT -= dt) <= 0 || interactNow) {
     hudT = 0.2;
-    let p = interactNow ? `<b>E</b>${typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label}` : '';
-    if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>R</b>rest at ${siteHere().name}`;
-    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8) p = `<b>R</b>rest at your camp`;
+    let p = interactNow ? `<b>${keyName('E')}</b>${typeof interactNow.label === 'function' ? interactNow.label() : interactNow.label}` : '';
+    if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>${keyName('R')}</b>rest at ${siteHere().name}`;
+    else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < 8) p = `<b>${keyName('R')}</b>rest at your camp`;
     else if (!interactNow && follow.on) p = `<span style="opacity:.7">following the path · move to take over</span>`;
     if (running && canFollow() && !follow.on) hint('follow', TOUCH ? 'On the path you can let your feet follow it while you look around.' : 'On the path, press F to let your feet follow it while you look around.');
     updateHud(p); updateTouchUI();
@@ -53,6 +54,6 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;

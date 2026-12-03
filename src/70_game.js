@@ -72,23 +72,24 @@ function updateToast(dt) {
 const CONTROLS = TOUCH ? `<table>
   <tr><td>left thumb</td><td>walk (push far for longer strides)</td></tr><tr><td>right thumb</td><td>look around</td></tr>
   <tr><td>buttons</td><td>gather, eat, drink, make camp, rest</td></tr><tr><td>on the path</td><td>“follow the path” lets you just walk and look</td></tr>
-  <tr><td>✦ · ❙❙</td><td>map & journal · pause</td></tr></table>` : `<table>
+  <tr><td>✦ · ❙❙</td><td>map & journal · pause</td></tr><tr><td>controller</td><td>also works: sticks to walk & look, A act, B bag, X eat, Y drink</td></tr></table>` : `<table>
   <tr><td>W A S D · mouse</td><td>walk · look around</td></tr><tr><td>Shift</td><td>longer strides (tiring)</td></tr>
   <tr><td>E</td><td>gather · drink · take · cook</td></tr><tr><td>1 · 2</td><td>eat · drink from waterskin</td></tr>
   <tr><td>C</td><td>make camp (3 firewood)</td></tr><tr><td>R</td><td>rest at a safe place or your camp</td></tr>
   <tr><td>F</td><td>follow the path (when on it)</td></tr>
-  <tr><td>M</td><td>map & journal</td></tr><tr><td>G · H · N</td><td>grass density · hide text · sound</td></tr></table>`;
+  <tr><td>B · M</td><td>bag · map & journal</td></tr><tr><td>G · H · N</td><td>grass density · hide text · sound</td></tr></table>`;
 function qualityRow() { return `<div class="q">picture quality: ${['low', 'medium', 'high'].map(q => `<a data-q="${q}" class="${q === QUALITY || (!QS && q === 'high') ? 'on' : ''}">${q}</a>`).join('·')}<br><span style="font-size:.9em">(changing it reloads from your last rest)</span></div>`; }
 function bindQuality() { card.querySelectorAll('[data-q]').forEach(a => a.onclick = () => { try { localStorage.setItem('traveler.quality', a.dataset.q); } catch { } location.reload(); }); }
 function showCard(html) { card.innerHTML = html; overlay.style.display = 'flex'; overlay.style.opacity = 1; overlay.style.pointerEvents = 'auto'; }
 function hideCard() { overlay.style.opacity = 0; overlay.style.pointerEvents = 'none'; }
 function lock() {
+  if (pad.on) { state.paused = false; return; }
   if (!TOUCH) return renderer.domElement.requestPointerLock();
   state.paused = false;
   try { const r = document.documentElement.requestFullscreen?.(); r?.catch?.(() => { }); screen.orientation?.lock?.('landscape').catch(() => { }); } catch { }
 }
 function pauseCard() {
-  if (TOUCH) state.paused = true;
+  if (TOUCH || pad.on) state.paused = true;
   showCard(`<h2>Resting a moment</h2><div class="sub">${timeLabel()}</div>${CONTROLS}<button id="b-res">Continue walking</button>${qualityRow()}`);
   $('b-res').onclick = () => { lock(); hideCard(); }; bindQuality();
 }
@@ -232,7 +233,7 @@ function respawnThings() {
   WOOD.forEach((w, i) => { if (!w.has && w.regrow <= state.gameMin) { w.has = true; setWood(w, i, true); } });
   BASKETS.forEach(b => { if (b.day !== Math.floor(state.gameMin / 1440)) b.loaves.forEach(l => l.visible = true); });
 }
-function endCard(html) { state.started = true; if (TOUCH) state.paused = true; else document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
+function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
 function gameOver(cause) {
   state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
   const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
@@ -248,9 +249,27 @@ function finish() {
 }
 
 /* ============================ input ============================ */
-const active = () => !!document.pointerLockElement || PREVIEW || (TOUCH && state.started && !state.paused);
+const pad = { on: false, last: [], focus: 0 };
+const active = () => !!document.pointerLockElement || PREVIEW || ((TOUCH || pad.on) && state.started && !state.paused);
+const keyName = k => pad.on ? ({ E: 'A', R: 'RB', F: '▲', C: 'LB', B: 'B', M: 'View' }[k] || k) : k;
+/* ---- the bag ---- */
+const bagEl = $('bag'); let bagOpen = false;
+function toggleBag() {
+  if (mapOpen) toggleMap();
+  bagOpen = !bagOpen; bagEl.style.display = bagOpen ? 'flex' : 'none'; if (bagOpen) renderBag();
+}
+function renderBag() {
+  const v = state.inv, sk = Math.round(v.skin / 25), row = (name, n, desc) => `<div class="item"><div class="iname">${name}<span>${n}</span></div><div class="idesc">${desc}</div></div>`;
+  bagEl.querySelector('.bagbody').innerHTML =
+    row('Bread', v.bread ? `${v.bread} ${v.bread === 1 ? 'loaf' : 'loaves'}` : 'none', 'Plain and filling. Warmed over a campfire it goes much further.') +
+    row('Berries', v.berries || 'none', 'Gathered along the way. A handful keeps you going; cooked, they do more.') +
+    row('Firewood', `${v.wood} of 6`, 'Three pieces are enough to make camp for a night.') +
+    row('Waterskin', `${'●'.repeat(sk)}${'○'.repeat(4 - sk)}`, 'Four good sips. Fill it at any well, spring or pond.') +
+    row('Journal', `${state.found.length} of ${POIS.length}`, 'Things you found away from the path. Read them on the map.');
+  bagEl.querySelector('.bagfoot').textContent = `${(state.dist / 1000).toFixed(2)} km walked · ` + (pad.on ? 'X eat · Y drink · B close' : TOUCH ? '' : '1 eat · 2 drink · B close');
+}
 const touchIn = { x: 0, y: 0, active: false, stride: false };
-function toggleMap() { mapOpen = !mapOpen; mapWrap.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) { drawMap(); updateJournal(); } }
+function toggleMap() { if (bagOpen) toggleBag(); mapOpen = !mapOpen; mapWrap.style.display = mapOpen ? 'flex' : 'none'; if (mapOpen) { drawMap(); updateJournal(); } }
 document.addEventListener('mousemove', e => { if (!document.pointerLockElement || mapOpen) return;
   player.yaw -= e.movementX * 0.002; player.pitch = clamp(player.pitch - e.movementY * 0.002, -1.45, 1.45); });
 let mapOpen = false, interactNow = null;
@@ -258,10 +277,11 @@ addEventListener('keydown', e => {
   keys[e.code] = true; if (e.repeat || !active() || state.sleeping) return;
   if (e.code === 'Space') { e.preventDefault(); player.jumpQ = true; }
   if (e.code === 'KeyM') toggleMap();
-  if (mapOpen) return;
+  if (e.code === 'KeyB') toggleBag();
+  if (e.code === 'Digit1') { eat(); if (bagOpen) renderBag(); }
+  if (e.code === 'Digit2') { drink(); if (bagOpen) renderBag(); }
+  if (mapOpen || bagOpen) return;
   if (e.code === 'KeyE' && interactNow) interactNow.act();
-  if (e.code === 'Digit1') eat();
-  if (e.code === 'Digit2') drink();
   if (e.code === 'KeyC') makeCamp();
   if (e.code === 'KeyF') toggleFollow();
   if (e.code === 'KeyR') rest();
@@ -279,11 +299,11 @@ let bobT = 0, lastStep = 0;
 function updatePlayer(dt) {
   fwd.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw)); right.set(-fwd.z, 0, fwd.x);
   wish.set(0, 0, 0);
-  if (!mapOpen && !state.sleeping) {
+  if (!mapOpen && !bagOpen && !state.sleeping) {
     if (keys.KeyW || keys.ArrowUp) wish.add(fwd); if (keys.KeyS || keys.ArrowDown) wish.sub(fwd);
     if (keys.KeyD || keys.ArrowRight) wish.add(right); if (keys.KeyA || keys.ArrowLeft) wish.sub(right);
   }
-  if (touchIn.active && !mapOpen && !state.sleeping) wish.addScaledVector(fwd, touchIn.y).addScaledVector(right, touchIn.x);
+  if (touchIn.active && !mapOpen && !bagOpen && !state.sleeping) wish.addScaledVector(fwd, touchIn.y).addScaledVector(right, touchIn.x);
   const manual = wish.lengthSq() > 0.01;
   if (manual && follow.on) stopFollow();
   if (!manual && follow.on && !mapOpen && !state.sleeping) followWish(wish);
@@ -373,6 +393,8 @@ function startAudio() {
     const ctx = new AudioContext(), master = ctx.createGain(); master.connect(ctx.destination);
     const loop = (buf, type, freq) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; const g = ctx.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); return { f, g }; };
     const brown = noiseBuf(ctx, 4, true), white = noiseBuf(ctx, 2, false);
+    const wake = () => { if (ctx.state === 'suspended') ctx.resume(); };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, wake, { passive: true });
     audio = { ctx, master, wind: loop(brown, 'lowpass', 500), rain: loop(white, 'highpass', 900), white, muted: false };
   } catch (e) { console.warn(e); }
 }

@@ -43,7 +43,7 @@ function updateSheep(dt) {
 }
 
 /* ============================ the returning pilgrim ============================ */
-const pilgrim = { g: new THREE.Group(), active: false, t: 0, greeted: false, done: false, bob: 0 };
+const pilgrim = { g: new THREE.Group(), active: false, t: 0, greeted: false, done: false, bob: 0, wait: 0 };
 {
   const g = pilgrim.g, cloak = toon('#5d6b80');
   const body = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.45, 10), cloak); body.position.y = 0.72; g.add(body);
@@ -66,6 +66,14 @@ function updatePilgrim(dt) {
     if (playerT > 0.08 && playerT < 0.3 && sunElev > 0.05 && W.rain < 0.3) { pilgrim.active = true; pilgrim.t = Math.min(0.46, playerT + 0.14); pilgrim.g.visible = true; }
     return;
   }
+  const g0 = pilgrim.g.position, dNow = dist2(g0.x, g0.z, player.pos.x, player.pos.z);
+  if (pilgrim.wait > 0) {                       // stopped for a word: face the player, wait while they are close
+    pilgrim.wait -= dt; if (dNow < 6 && pilgrim.wait < 2) pilgrim.wait = Math.min(pilgrim.wait + dt, 2);
+    const want = Math.atan2(-(player.pos.z - g0.z), player.pos.x - g0.x); let diff = want - pilgrim.g.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    pilgrim.g.rotation.y += diff * Math.min(1, dt * 3); pilgrim.g.position.y = groundAt(g0.x, g0.z);
+    pilgrim.ribbon.rotation.x = Math.sin(U.uTime.value * 4) * 0.3 * W.wind;
+    return;
+  }
   pilgrim.t -= dt * 1.15 / routeCum[routeCum.length - 1];
   const p = routeAt(pilgrim.t), l = Math.hypot(p.dx, p.dz) || 1, sx = -p.dz / l, sz = p.dx / l;   // keep to the right of the path, walking south
   const x = p.x - sx * 1.4, z = p.z - sz * 1.4;
@@ -75,7 +83,7 @@ function updatePilgrim(dt) {
   pilgrim.ribbon.rotation.x = Math.sin(U.uTime.value * 4) * 0.3 * W.wind;
   const d = dist2(x, z, player.pos.x, player.pos.z);
   if (d < 7 && !pilgrim.greeted) {
-    pilgrim.greeted = true;
+    pilgrim.greeted = true; pilgrim.wait = 14;
     toast('A pilgrim coming down the valley stops and nods to you.');
     toast('“The bell is still ringing in my ears. Go gently — and if Tes comes up the valley, don’t argue with him. Wait under rock.”');
   }

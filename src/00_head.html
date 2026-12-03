@@ -80,6 +80,17 @@
   #rotate { display: none; position: fixed; inset: 0; z-index: 40; background: #2c3140; color: #fbf6e9; align-items: center; justify-content: center; text-align: center;
     font: italic 20px "Palatino Linotype", Palatino, Georgia, serif; padding: 2em; }
   @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+  #bag { position: fixed; inset: 0; z-index: 12; display: none; align-items: center; justify-content: center; background: rgba(30,32,40,.4); }
+  .bagcard { background: rgba(251,246,233,.95); color: #3d3a33; border-radius: 6px; padding: 1.4em 2em; width: 26em; max-width: 86vw; max-height: 86vh; overflow-y: auto; box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+  .bagcard h3 { font-weight: normal; color: #4a5a48; margin: 0 0 .7em; font-size: 1.5em; }
+  .item { margin: .55em 0; } .iname { font-size: 1.05em; display: flex; justify-content: space-between; border-bottom: 1px dotted rgba(122,106,74,.4); }
+  .iname span { color: #7a6a4a; font-style: italic; } .idesc { font-size: .85em; font-style: italic; color: #7a6a4a; margin-top: .15em; }
+  .bagfoot { margin-top: 1em; font-size: .82em; color: #8a7a5a; font-style: italic; text-align: center; }
+  .bagbtns { display: none; justify-content: center; gap: 10px; margin-top: 1em; } body.touch .bagbtns, body.pad .bagbtns { display: flex; }
+  .bb { background: #4a5a48; color: #fbf6e9; border-radius: 4px; padding: .45em 1.2em; font-style: italic; cursor: pointer; } .bb.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
+  .card button.focus, .bb.focus { outline: 3px solid #e0b964; outline-offset: 2px; }
+  body.pad #touch { display: none !important; } body.pad #prompt { display: block; }
+  #inv { display: none; }
 </style>
 </head>
 <body>
@@ -98,10 +109,13 @@
 <div id="touch"><div id="pad"></div><div id="stick"><div id="knob"></div></div>
   <div class="tb hide" id="t-act"></div>
   <div class="tb hide" id="t-follow">follow the path</div>
-  <div id="t-row"><div class="tb" id="t-eat">eat</div><div class="tb" id="t-drink">drink</div><div class="tb hide" id="t-camp">make camp</div><div class="tb hide" id="t-rest">rest</div></div>
+  <div id="t-row"><div class="tb" id="t-bag">bag</div><div class="tb hide" id="t-camp">make camp</div><div class="tb hide" id="t-rest">rest</div></div>
   <div id="t-top"><div class="tb round" id="t-map">✦</div><div class="tb round" id="t-pause">❙❙</div></div>
 </div>
 <div id="rotate">Turn your device sideways —<br>the valley is wide.</div>
+<div id="bag" class="serif"><div class="bagcard"><h3>Your bag</h3><div class="bagbody"></div>
+  <div class="bagbtns"><div class="bb" id="bag-eat">eat</div><div class="bb" id="bag-drink">drink</div><div class="bb alt" id="bag-close">close</div></div>
+  <div class="bagfoot"></div></div></div>
 <div id="mapwrap"><canvas id="map"></canvas><div id="journal" class="serif"></div></div>
 <div id="lore" class="serif"><h3></h3><p></p></div>
 

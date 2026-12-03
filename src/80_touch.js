@@ -1,11 +1,13 @@
 
 /* ============================ touch controls ============================ */
-const T = { act: $('t-act'), follow: $('t-follow'), camp: $('t-camp'), rest: $('t-rest'), eat: $('t-eat'), drink: $('t-drink'), map: $('t-map'), pause: $('t-pause') };
+const T = { act: $('t-act'), follow: $('t-follow'), camp: $('t-camp'), rest: $('t-rest'), bag: $('t-bag'), map: $('t-map'), pause: $('t-pause') };
 if (TOUCH) {
   document.body.classList.add('touch');
-  const pad = $('pad'), stick = $('stick'), knob = $('knob'), R = 60;
+  const stick = $('stick'), knob = $('knob'), R = 60;
   let moveId = null, lookId = null, mx0 = 0, my0 = 0, lx = 0, ly = 0;
-  pad.addEventListener('touchstart', e => {
+  const tpad = $('pad');
+  addEventListener('touchstart', () => { if (pad.on) { pad.on = false; document.body.classList.remove('pad'); } }, { capture: true, passive: true });
+  tpad.addEventListener('touchstart', e => {
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.clientX < innerWidth * 0.42 && moveId === null) {
@@ -14,7 +16,7 @@ if (TOUCH) {
       } else if (lookId === null) { lookId = t.identifier; lx = t.clientX; ly = t.clientY; }
     }
   }, { passive: false });
-  pad.addEventListener('touchmove', e => {
+  tpad.addEventListener('touchmove', e => {
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.identifier === moveId) {
@@ -36,13 +38,16 @@ if (TOUCH) {
       if (t.identifier === lookId) lookId = null;
     }
   };
-  pad.addEventListener('touchend', end); pad.addEventListener('touchcancel', end);
+  tpad.addEventListener('touchend', end); tpad.addEventListener('touchcancel', end);
   const tap = (el, fn) => el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); if (active() && !state.sleeping) fn(); }, { passive: false });
   tap(T.act, () => interactNow && interactNow.act());
-  tap(T.eat, eat); tap(T.drink, drink); tap(T.camp, makeCamp); tap(T.rest, rest); tap(T.follow, toggleFollow);
+  tap(T.bag, toggleBag); tap(T.camp, makeCamp); tap(T.rest, rest); tap(T.follow, toggleFollow);
   tap(T.map, toggleMap);
   T.pause.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); if (state.started && !state.over && !state.done) pauseCard(); }, { passive: false });
   mapWrap.addEventListener('touchstart', e => { e.preventDefault(); if (mapOpen) toggleMap(); }, { passive: false });
+  const btap = (id, fn) => $(id).addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fn(); renderBag(); }, { passive: false });
+  btap('bag-eat', eat); btap('bag-drink', drink); btap('bag-close', () => bagOpen && toggleBag());
+  bagEl.addEventListener('touchstart', e => { if (e.target === bagEl) { e.preventDefault(); toggleBag(); } }, { passive: false });
 }
 function updateTouchUI() {
   if (!TOUCH) return;

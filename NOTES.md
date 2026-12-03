@@ -66,6 +66,17 @@ The challenges are weather, gathering resources, and the distance between safe p
   Tested with phone emulation (844×390, touch): starts, touch UI works, the service worker registers.
 - **Not yet tested on a real phone:** performance, load time (terrain + sky painting are generated at load, so pre-baking them is the next step if it's slow), and iOS Safari behaviour.
 
+## Saving, bag, controllers (2026-12-03)
+- **Saves:** the journey save (`traveler.save.v1`) is written only when resting at safe places. The **interruption save** (`traveler.suspend.v1`) is written on
+  visibilitychange-hidden / pagehide, offered once as "Resume where you left off", and cleared when the game is visible again or a real save happens (so it is never a checkpoint).
+  Both also store hints seen, baskets taken, pilgrim met and the cairn stone.
+- **Bag (B / bag button / controller B):** the inventory moved off the HUD into a parchment window that pauses time. Eat and drink buttons live there on touch.
+- **Controllers** (`82_gamepad.js`, Gamepad API, standard mapping): left stick walk (full push + LT/RT or L3 = stride), right stick look, A act, B bag, X eat, Y drink,
+  LB camp, RB rest, D-pad up follow path, View map, Menu pause. Menus: D-pad or stick to choose, A to confirm. `body.pad` hides touch buttons and shows the prompt with controller glyphs.
+  Any touch switches back to touch mode. Note: browsers may not count a controller press as a "user gesture", so sound may wait for the first tap or key.
+- **Pilgrim** now stops when you meet him, turns to you, waits about 14 s (longer while you stay close), then walks on.
+- **Open issue:** the synthesized birds and footsteps sound artificial (user feedback). The plan is real recordings; waiting on the user's choice of source.
+
 ## Hosting (2026-12-03)
 - Public repo **https://github.com/rhymehold/traveler** (the user's personal account `rhymehold`; NOT the work login `saizr_roche`, which stays the active gh account).
   The game is live at **https://rhymehold.github.io/traveler/** (GitHub Pages from `main` /docs).
