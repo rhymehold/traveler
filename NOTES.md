@@ -1,0 +1,79 @@
+# Traveler: PoC (started 2026-12-02)
+
+The user's old game idea, built on the Windward art style (`../Windward/`).
+**Pitch:** a contemplative pilgrimage on foot to a distant holy site. You manage food, water and warmth.
+The challenges are weather, gathering resources, and the distance between safe places.
+**Later, out of PoC scope:** side quests and money, a carriage or more carrying capacity, boats and other biomes.
+
+## Decisions made by the user
+- Tone: **gentle and meditative**. Failure: **game over** (the save is deleted). Goal: **a simple mountain shrine**.
+- Walking must feel slow and the clock must be slow, like a contemplative journey.
+
+## What's built (`traveler.html`, assembled from `src/` by `./build.sh`; always edit src/, then rebuild)
+- A valley 3 km long (x across, z along; the start is south at z ≈ +1290, the shrine is north at z ≈ -1270). Route about 3.2 km.
+  Safe places: **Elsmere** (village: well, bread basket, inn) → **the Old Tree** (pond nearby) → **Hollow Rock** (rock shelter)
+  → **Brindlemoor** (hamlet: windmill, well, bread) → **the Shrine of the Four Winds** (snowy summit, reached by a path spiralling around the mountain; ring the bell to finish).
+- Pace: walking 1.9 m/s, Shift 3.0 m/s (tiring), slower uphill. **1 real minute = 30 game minutes** (a day lasts 48 minutes). Start: day 1, 07:30.
+- Needs per game hour while walking: food −4.5, water −7 (more when striding or in hot sun); during sleep both drop at 35 %.
+  Warmth moves toward a target set by sun height, altitude, cloud/rain/storm, wading, shelter (at least 68) and fire (100).
+  If any need is at 0, faintness builds over about 150 real seconds and then the game is over. It recovers when the need is restored.
+- Gathering: berry bushes (E, +7 food each), firewood (E, max 6; C lights a fire with 3, lasting 3 game hours), wells and ponds (E, refill water fully),
+  village bread baskets (2 loaves per day). 1 = eat (bread +30), 2 = drink from the waterskin (4 sips).
+  Berries and wood regrow after a game day.
+- R = rest at a safe place: before 16:00 you rest 2 hours, otherwise you sleep until 06:30. Resting **saves** to localStorage (`traveler.save.v1`).
+- Weather: the first 2 days are scripted (cloudy 10:30, rain 13:00–15:20, mist on the morning of day 2, storm in the afternoon of day 2), then random in 4-hour periods.
+  Weather affects fog distance, the sky, clouds, rain streaks, wind strength (grass, trees, ribbons, windmill), lightning and thunder, and warmth.
+- UI: serif HUD (time/weather, needs bars, inventory), contextual hints, M = parchment map with route, sites and player arrow.
+  Grade-pass feedback: the screen desaturates and darkens at the edges when faint, and tints blue when cold.
+- Sound (WebAudio, no files): wind, rain, footsteps (gravel on the path), thunder, fire crackle, bell. N mutes.
+
+## Life & discoveries (added 2026-12-03, after the user's first short test: "feels great")
+- The user asked for ambient sound beyond wind, plus small things to discover off the path.
+- `src/75_pois.js`: 13 points of interest with lore (E = look closer; recorded in a **journal** shown beside the map, saved, counted on the end card).
+  Cairn (adds your stone), milestone, cold campsite (+2 wood), Listening Stone (hums when wind > 1), leaning statue of Ysmer,
+  spring (water source), Mara's bench (+20 min), traveler's grave, shepherd's shelter (+1 bread), wind chimes, keepers' chapel (cracked first bell),
+  pilgrim's staff on the mountain, paintings inside Hollow Rock. Layout in `10_world.js` (POI_DEF: route fraction t, offset, side).
+- **Lore:** four winds meet at the shrine. Ysmer (north) carries prayers, Calan (east) brings mornings and rain, Orra (south) is warm from the sea, Tes (west) brings storms.
+- `src/76_life.js`: sheep flocks at both villages (graze, wander, shy away from the player), a returning pilgrim NPC (day 1, greets you once),
+  birds bursting from trees and soaring above, fish rings on ponds, shooting stars, a rainbow after rain, chimney smoke. Butterflies are in the mote shader.
+- `src/77_ambience.js`: synthesized birdsong (5 call types, scales with tree density and dawn, none in rain or storm), crickets and owl at night,
+  water lapping and droplets near ponds, wells and the spring, wind chimes, the stone's hum, sheep bleats and bells, wing flutter. `updateLife()` runs every frame.
+- `90_start.js` holds the main loop (split out so later files can register hooks before the first frame).
+
+## Painted sky (added 2026-12-03, the user chose "generated painted layers" over a static skybox image)
+- `src/65_paintsky.js` replaces the sky material: brushed gradient bands, fine brush grain, painted high clouds drifting along the wind,
+  and an overcast sheet that thickens with cloud cover and hides the sun and moon.
+- Three matte-painted mountain rings (ellipses roughly 2.3–4.5 km out, centred on the valley, so they **parallax** against each other as you walk),
+  painted onto canvases at load (slope-following brush strokes, snow caps, a lit ridge line). They're greyscale, tinted live (ridge, body, snow, haze) from the time/weather palette.
+- A horizon cloud-bank ring: canvas R channel = density, G = light. Banks appear as cover rises and drift slowly.
+- The layers fade out in heavy fog (`rangeU.uVis`). The old flat range ring in 30_render.js was removed.
+- Option if the user ever wants real artwork: swap the canvas textures for painted strips (same greyscale + alpha convention).
+
+## Mobile, camp, follow-the-path (added 2026-12-03, leaving the PoC phase)
+- **The user's principle: go deeper, not wider.** Challenge feature creep. Agreed reductions: the camp **replaces** the standalone fire;
+  cooking is a single "cook a meal" action (no recipes or new ingredients); a camp does **not** save (only safe places do); follow-the-path is optional, and manual walking is the default.
+- **Camp** (`78_camp.js`): C / button, needs 3 wood, not inside safe places, not steep or wet. Fades out, then tent + fire + bedroll (+30 min).
+  The fire warms within 7 m (less in rain and wind); the tent (5 m) halves the weather chill. At the fire: cook a meal (bread +42, berry +10, versus raw 30 / 7).
+  R at camp → sleep. A storm night leaves warmth at 42, rain at 62. The camp is packed in the morning, with **no save**.
+  Walking > 22 m away offers "pack up and travel on"; > 45 m packs automatically.
+- **Follow the path:** F / button when within 3.5 m of the route. Direction comes from where you face. Any movement input takes over; it stops on leaving the path or arriving at a safe place.
+- **Quality tiers** (`30_render.js` `Q`): low (touch default: pixel ratio 0.85, 1024 shadows, 30k grass, no bloom, 30 fps cap, 2048 px sky paintings),
+  medium, high (desktop default). Changed via the title or pause card (stored in localStorage `traveler.quality`, reloads), or the URL `?q=`.
+- **Touch** (`80_touch.js`, CSS `body.touch`): left-side floating joystick (push far = stride), right-side drag to look, a context action button,
+  eat/drink/camp/rest buttons, map ✦ and pause ❙❙, a "turn your device sideways" notice in portrait. `?touch` forces touch mode on desktop.
+- **Installable app:** `./build.sh` also writes `docs/` (served by GitHub Pages) (index.html with three.js bundled from `vendor/three`, manifest, service worker, icons from `src/pwa`).
+  It must be served over **https** (or localhost) to install and work offline. For example, it is published from `docs/` on GitHub Pages (see below).
+  Tested with phone emulation (844×390, touch): starts, touch UI works, the service worker registers.
+- **Not yet tested on a real phone:** performance, load time (terrain + sky painting are generated at load, so pre-baking them is the next step if it's slow), and iOS Safari behaviour.
+
+## Testing
+- Headless screenshots: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
+  URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`.
+  `?debug` enables F (fly) and T (+1 hour). In preview/debug, `window._game` exposes state for logic tests (`/tmp/wwtest/logic.mjs`, `cold.mjs`).
+- Verified headless: all interactions, rest/save, mist after sleep, cold drain at night on the summit, rendering of every site.
+- **Not yet verified:** real-GPU frame rate, how mouse and movement feel, audio, and a full playthrough.
+
+## Ideas / next steps
+- Feedback from the user after playing (pace, needs balance, weather frequency).
+- People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
+- Balance passes: food may still be too easy (the start has 1 bread plus baskets).

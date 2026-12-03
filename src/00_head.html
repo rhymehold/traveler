@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Traveler</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#4a5a48">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<!--PWA-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe0ea; }
+  canvas { display: block; }
+  .serif { font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+  #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 20;
+    background: radial-gradient(ellipse at center, rgba(250,244,228,.5) 0%, rgba(50,58,78,.5) 100%); backdrop-filter: blur(3px); transition: opacity .8s; }
+  .card { background: rgba(251,246,233,.94); color: #3d3a33; padding: 2.2em 3em; border-radius: 6px; text-align: center;
+    box-shadow: 0 20px 60px rgba(40,40,60,.35); max-width: 32em; }
+  .card h1 { font-weight: normal; font-size: 3.2em; letter-spacing: .2em; margin: 0; color: #4a5a48; }
+  .card h2 { font-weight: normal; font-size: 1.7em; margin: 0 0 .4em; color: #4a5a48; }
+  .card .sub { font-style: italic; margin: .2em 0 1.4em; color: #8a7a5a; }
+  .card table { margin: 0 auto; border-collapse: collapse; font-size: .92em; }
+  .card td { padding: .14em .6em; text-align: left; } .card td:first-child { text-align: right; color: #7a6a4a; white-space: nowrap; }
+  .card button { font: italic 1.05em "Palatino Linotype", Palatino, Georgia, serif; margin: 1.2em .4em 0; padding: .5em 1.3em; cursor: pointer;
+    background: #4a5a48; color: #fbf6e9; border: none; border-radius: 4px; }
+  .card button.alt { background: transparent; color: #4a5a48; border: 1px solid #4a5a48; }
+  .card button:hover { filter: brightness(1.15); }
+  .card p { line-height: 1.5; }
+  #hud, #inv, #needs, #prompt, #toast { position: fixed; z-index: 5; color: #fbf6e9; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.5);
+    font-family: "Palatino Linotype", Palatino, Georgia, serif; font-style: italic; transition: opacity .6s; }
+  #hud { left: 18px; bottom: 14px; font-size: 15px; line-height: 1.5; }
+  #inv { right: 18px; bottom: 14px; font-size: 14px; text-align: right; line-height: 1.6; }
+  #needs { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 22px; }
+  .need { width: 96px; font-size: 12px; text-align: center; }
+  .bar { height: 5px; background: rgba(251,246,233,.25); border-radius: 3px; overflow: hidden; margin-top: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+  .fill { height: 100%; width: 50%; transition: width .5s; }
+  .need.low { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #prompt { left: 50%; top: 57%; transform: translateX(-50%); font-size: 16px; text-align: center; line-height: 1.6; }
+  #prompt b { font-style: normal; font-weight: normal; border: 1px solid rgba(251,246,233,.7); border-radius: 3px; padding: 0 5px; margin-right: 4px; }
+  #toast { left: 50%; top: 8%; transform: translateX(-50%); font-size: 19px; text-align: center; max-width: 40em; opacity: 0; }
+  #dot { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: rgba(255,250,235,.55); z-index: 5; pointer-events: none; }
+  #fade { position: fixed; inset: 0; background: #0b0d14; opacity: 0; transition: opacity 1.4s; pointer-events: none; z-index: 15;
+    display: flex; align-items: center; justify-content: center; color: #e8e0cc; font: italic 22px "Palatino Linotype", Palatino, Georgia, serif; }
+  #mapwrap { position: fixed; inset: 0; z-index: 12; display: none; align-items: center; justify-content: center; background: rgba(30,32,40,.45); }
+  #map { height: 90vh; border-radius: 4px; box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+  #journal { height: 90vh; width: 21em; margin-left: 18px; overflow-y: auto; background: rgba(251,246,233,.94); color: #3d3a33; border-radius: 4px;
+    padding: 1.2em 1.5em; box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.45); font-size: 14px; line-height: 1.5; }
+  #journal h3 { font-weight: normal; color: #4a5a48; margin: 0 0 .6em; font-size: 1.4em; }
+  #journal h4 { font-weight: normal; font-style: italic; color: #7a6a4a; margin: 1em 0 .2em; font-size: 1.05em; }
+  #journal p { margin: 0; }
+  #lore { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: 34em; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .8s;
+    background: rgba(251,246,233,.9); color: #3d3a33; border-radius: 5px; padding: 1em 1.6em; box-shadow: 0 10px 40px rgba(30,30,50,.35); text-align: center; }
+  #lore h3 { font-weight: normal; font-style: italic; color: #4a5a48; margin: 0 0 .35em; font-size: 1.25em; }
+  #lore p { margin: 0; line-height: 1.55; font-size: 15px; }
+  .card .q { margin-top: 1.2em; font-size: .85em; color: #8a7a5a; font-style: italic; }
+  .card .q a { cursor: pointer; color: #4a5a48; margin: 0 .25em; text-decoration: underline dotted; } .card .q a.on { font-weight: bold; text-decoration: none; }
+  /* ---- touch ---- */
+  #touch { display: none; position: fixed; inset: 0; z-index: 4; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body.touch #touch { display: block; } body.touch, body.touch * { -webkit-tap-highlight-color: transparent; }
+  #pad { position: absolute; inset: 0; }
+  #stick { position: absolute; width: 120px; height: 120px; margin: -60px; border-radius: 50%; border: 2px solid rgba(251,246,233,.45); background: rgba(251,246,233,.08); display: none; pointer-events: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgba(251,246,233,.5); }
+  .tb { position: absolute; border-radius: 26px; background: rgba(40,44,52,.38); border: 1px solid rgba(251,246,233,.5); color: #fbf6e9; backdrop-filter: blur(2px);
+    font: italic 14px "Palatino Linotype", Palatino, Georgia, serif; padding: 0 14px; height: 44px; line-height: 44px; text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.5); white-space: nowrap; }
+  .tb.round { width: 44px; padding: 0; border-radius: 50%; font-style: normal; font-family: system-ui, sans-serif; font-size: 15px; }
+  .tb.hide { display: none; } .tb.on { background: rgba(74,90,72,.75); }
+  #t-act { right: calc(18px + env(safe-area-inset-right)); bottom: 130px; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; height: 52px; line-height: 52px; font-size: 15px; background: rgba(74,90,72,.6); }
+  #t-row { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: 70px; display: flex; gap: 8px; }
+  #t-row .tb, #t-top .tb { position: static; }
+  #t-top { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
+  #t-follow { left: 50%; transform: translateX(-50%); bottom: 64px; }
+  body.touch #hud { top: 10px; bottom: auto; left: calc(14px + env(safe-area-inset-left)); font-size: 13px; }
+  body.touch #inv { top: 64px; bottom: auto; right: calc(16px + env(safe-area-inset-right)); font-size: 12px; }
+  body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; }
+  body.touch #prompt, body.touch #dot { display: none; }
+  body.touch #toast { font-size: 15px; top: 16%; max-width: 70vw; }
+  body.touch #lore { bottom: 120px; width: 70vw; } body.touch #lore p { font-size: 13px; }
+  body.touch .card { padding: 1.2em 1.6em; max-height: 88vh; overflow-y: auto; box-sizing: border-box; } body.touch .card h1 { font-size: 2.2em; }
+  body.touch #journal { width: 44vw; font-size: 12px; } body.touch #map { height: 92vh; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 40; background: #2c3140; color: #fbf6e9; align-items: center; justify-content: center; text-align: center;
+    font: italic 20px "Palatino Linotype", Palatino, Georgia, serif; padding: 2em; }
+  @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+</style>
+</head>
+<body>
+<div id="overlay"><div class="card serif" id="card">
+  <h1>TRAVELER</h1>
+  <div class="sub">a pilgrimage to the Shrine of the Four Winds</div>
+  <div id="loading" style="font-style:italic;color:#8a7a5a">shaping the valley…</div>
+</div></div>
+<div id="hud"></div><div id="inv"></div><div id="prompt"></div><div id="toast"></div><div id="dot"></div>
+<div id="needs">
+  <div class="need" id="n-food">food<div class="bar"><div class="fill" style="background:#e0b964"></div></div></div>
+  <div class="need" id="n-water">water<div class="bar"><div class="fill" style="background:#7fd0d0"></div></div></div>
+  <div class="need" id="n-warmth">warmth<div class="bar"><div class="fill" style="background:#e8977a"></div></div></div>
+</div>
+<div id="fade"></div>
+<div id="touch"><div id="pad"></div><div id="stick"><div id="knob"></div></div>
+  <div class="tb hide" id="t-act"></div>
+  <div class="tb hide" id="t-follow">follow the path</div>
+  <div id="t-row"><div class="tb" id="t-eat">eat</div><div class="tb" id="t-drink">drink</div><div class="tb hide" id="t-camp">make camp</div><div class="tb hide" id="t-rest">rest</div></div>
+  <div id="t-top"><div class="tb round" id="t-map">✦</div><div class="tb round" id="t-pause">❙❙</div></div>
+</div>
+<div id="rotate">Turn your device sideways —<br>the valley is wide.</div>
+<div id="mapwrap"><canvas id="map"></canvas><div id="journal" class="serif"></div></div>
+<div id="lore" class="serif"><h3></h3><p></p></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
