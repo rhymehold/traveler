@@ -75,7 +75,11 @@ The challenges are weather, gathering resources, and the distance between safe p
   LB camp, RB rest, D-pad up follow path, View map, Menu pause. Menus: D-pad or stick to choose, A to confirm. `body.pad` hides touch buttons and shows the prompt with controller glyphs.
   Any touch switches back to touch mode. Note: browsers may not count a controller press as a "user gesture", so sound may wait for the first tap or key.
 - **Pilgrim** now stops when you meet him, turns to you, waits about 14 s (longer while you stay close), then walks on.
-- **Open issue:** the synthesized birds and footsteps sound artificial (user feedback). The plan is real recordings; waiting on the user's choice of source.
+- **Real recordings** replace the synthesized birds, crickets, owl and footsteps (user feedback: the synth versions sounded artificial). CC0/public-domain only, sources and licenses in
+  `assets/audio/SOURCES.md` (BigSoundBank + Wikimedia Commons). About 2.7 MB of mono MP3s. Bird and cricket "beds" are laid end to end with 3.5 s overlap (random pick, pan, rate);
+  dawn chorus is preferred 5–8:30. Footsteps: 4 grass + 4 gravel single steps cut from walking recordings (steps on the path use gravel), with random pitch and gain.
+  The loudness table `SND` in 77_ambience.js levels them. Synth fallbacks remain when files can't load (traveler.html from file://).
+  Processing tools (temporary): `/tmp/audiotools/process.mjs` (trim/fade/normalise → MP3) and `steps.mjs` (auto-slice steps). Waveforms were checked visually; nothing was listened to.
 
 ## Hosting (2026-12-03)
 - Public repo **https://github.com/rhymehold/traveler** (the user's personal account `rhymehold`; NOT the work login `saizr_roche`, which stays the active gh account).

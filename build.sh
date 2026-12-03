@@ -9,6 +9,7 @@ cat src/00_head.html src/*.js src/99_tail.html > traveler.html
 rm -rf dist docs && mkdir -p docs/vendor
 cp -r vendor/three docs/vendor/three
 cp src/pwa/*.png src/pwa/manifest.webmanifest docs/
+mkdir -p docs/assets && cp -r assets/audio docs/assets/audio
 sed "s/__BUILD__/$(date +%Y%m%d%H%M%S)/" src/pwa/sw.js > docs/sw.js
 python3 - <<'PY'
 s = open('traveler.html').read()

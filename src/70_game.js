@@ -405,7 +405,14 @@ function burst(freq, type, gain, dur, q = 1) {
   g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
   s.connect(f).connect(g).connect(audio.master); s.start(); s.stop(ctx.currentTime + dur + 0.05);
 }
-function footstep() { const onPath = pathDist(player.pos.x, player.pos.z) < 1.6; burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
+function footstep() {
+  const onPath = pathDist(player.pos.x, player.pos.z) < 1.6;
+  if (audio && !audio.muted && typeof buf !== 'undefined' && buf.step_grass1 && buf.step_gravel1) {
+    const set = onPath ? ['step_gravel1', 'step_gravel2', 'step_gravel3', 'step_gravel4'] : ['step_grass1', 'step_grass2', 'step_grass3', 'step_grass4'];
+    const pick = set[Math.floor(Math.random() * set.length)];
+    playSample(pick, { gain: (onPath ? 0.5 : 0.42) * (player.striding ? 1.15 : 1) * (0.85 + Math.random() * 0.3), rate: 0.92 + Math.random() * 0.16, pan: (Math.random() - 0.5) * 0.15, lowpass: onPath ? 0 : 5000 });
+    return;
+  } burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
 function thunder() { burst(160, 'lowpass', 0.5, 3.2, 0.5); setTimeout(() => burst(90, 'lowpass', 0.35, 2.5, 0.5), 250); }
 function sfx(k) {
   if (!audio || audio.muted) return;

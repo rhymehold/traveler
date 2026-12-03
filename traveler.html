@@ -14,7 +14,7 @@
   #overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 20;
     background: radial-gradient(ellipse at center, rgba(250,244,228,.5) 0%, rgba(50,58,78,.5) 100%); backdrop-filter: blur(3px); transition: opacity .8s; }
   .card { background: rgba(251,246,233,.94); color: #3d3a33; padding: 2.2em 3em; border-radius: 6px; text-align: center;
-    box-shadow: 0 20px 60px rgba(40,40,60,.35); max-width: 32em; }
+    box-shadow: 0 20px 60px rgba(40,40,60,.35); max-width: 32em; max-height: 92vh; overflow-y: auto; box-sizing: border-box; }
   .card h1 { font-weight: normal; font-size: 3.2em; letter-spacing: .2em; margin: 0; color: #4a5a48; }
   .card h2 { font-weight: normal; font-size: 1.7em; margin: 0 0 .4em; color: #4a5a48; }
   .card .sub { font-style: italic; margin: .2em 0 1.4em; color: #8a7a5a; }
@@ -1761,7 +1761,14 @@ function burst(freq, type, gain, dur, q = 1) {
   g.gain.setValueAtTime(gain, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
   s.connect(f).connect(g).connect(audio.master); s.start(); s.stop(ctx.currentTime + dur + 0.05);
 }
-function footstep() { const onPath = pathDist(player.pos.x, player.pos.z) < 1.6; burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
+function footstep() {
+  const onPath = pathDist(player.pos.x, player.pos.z) < 1.6;
+  if (audio && !audio.muted && typeof buf !== 'undefined' && buf.step_grass1 && buf.step_gravel1) {
+    const set = onPath ? ['step_gravel1', 'step_gravel2', 'step_gravel3', 'step_gravel4'] : ['step_grass1', 'step_grass2', 'step_grass3', 'step_grass4'];
+    const pick = set[Math.floor(Math.random() * set.length)];
+    playSample(pick, { gain: (onPath ? 0.5 : 0.42) * (player.striding ? 1.15 : 1) * (0.85 + Math.random() * 0.3), rate: 0.92 + Math.random() * 0.16, pan: (Math.random() - 0.5) * 0.15, lowpass: onPath ? 0 : 5000 });
+    return;
+  } burst(onPath ? 1400 : 600 + Math.random() * 200, onPath ? 'bandpass' : 'lowpass', onPath ? 0.05 : 0.04, 0.12, onPath ? 2 : 0.7); }
 function thunder() { burst(160, 'lowpass', 0.5, 3.2, 0.5); setTimeout(() => burst(90, 'lowpass', 0.35, 2.5, 0.5), 250); }
 function sfx(k) {
   if (!audio || audio.muted) return;
@@ -2191,7 +2198,43 @@ function updateSmoke() {
   smokeU.uSmoke.value = lerp(smokeU.uSmoke.value, want, 0.01);
 }
 
-/* ============================ ambient sound (all synthesized) ============================ */
+/* ============================ recorded sounds (CC0, see assets/audio/SOURCES.md) ============================ */
+// Real recordings for birds, crickets, the owl and footsteps. The values are each file's measured loudness (RMS),
+// used to level them against each other. If they can't be loaded (e.g. traveler.html opened from disk), the synthesized versions play instead.
+const SND_BASE = 'assets/audio/';
+const SND = { birds_forest: 0.0351, birds_chaffinch: 0.0521, birds_blackbird: 0.0575, birds_chiffchaff: 0.065, birds_dawn: 0.0525, crickets: 0.0717, owl: 0.0898,
+  step_grass1: 0.1212, step_grass2: 0.0649, step_grass3: 0.0725, step_grass4: 0.0696, step_gravel1: 0.0323, step_gravel2: 0.0548, step_gravel3: 0.0497, step_gravel4: 0.0521 };
+const buf = {};
+let samplesRequested = false;
+function loadSamples() {
+  if (samplesRequested || !audio || location.protocol === 'file:') return; samplesRequested = true;
+  for (const n of Object.keys(SND)) fetch(SND_BASE + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+    .then(a => audio.ctx.decodeAudioData(a)).then(b => { buf[n] = b; }).catch(() => { });
+}
+const BIRD_BEDS = ['birds_forest', 'birds_chaffinch', 'birds_blackbird', 'birds_chiffchaff'];
+const haveBirds = () => BIRD_BEDS.some(n => buf[n]);
+function playSample(name, { gain = 1, rate = 1, pan = 0, lowpass = 0, fadeIn = 0, out } = {}) {
+  const ctx = audio.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), t = ctx.currentTime + 0.01;
+  src.buffer = buf[name]; src.playbackRate.value = rate; p.pan.value = pan;
+  const level = gain * 0.05 / SND[name];
+  if (fadeIn) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + fadeIn); } else g.gain.value = level;
+  let node = src; if (lowpass) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lowpass; src.connect(f); node = f; }
+  node.connect(g).connect(p).connect(out || amb.bus); src.start(t);
+  return src;
+}
+// Long recordings are laid end to end with a few seconds of overlap, so there is never a loop seam.
+function bedLayer(bus) { return { bus, next: 0, last: '' }; }
+function runBed(layer, names, dawnName) {
+  const t = audio.ctx.currentTime; if (t < layer.next) return;
+  let pool = names.filter(n => buf[n] && n !== layer.last); if (!pool.length) pool = names.filter(n => buf[n]); if (!pool.length) return;
+  let name = pool[Math.floor(Math.random() * pool.length)];
+  if (dawnName && buf[dawnName] && Math.random() < 0.6) name = dawnName;
+  const rate = 0.97 + Math.random() * 0.06;
+  playSample(name, { gain: 0.85 + Math.random() * 0.3, rate, pan: (Math.random() * 2 - 1) * 0.5, fadeIn: 1.5, out: layer.bus });
+  layer.last = name; layer.next = t + buf[name].duration / rate - 3.5;
+}
+
+/* ============================ ambient sound (synthesized) ============================ */
 function panFor(x, z) {   // stereo position of a world point relative to where the player is looking
   const dx = x - player.pos.x, dz = z - player.pos.z, rx = -Math.cos(player.yaw), rz = Math.sin(player.yaw);
   return clamp(-(dx * rx + dz * rz) / (Math.hypot(dx, dz) + 1e-3), -1, 1) * 0.85;
@@ -2215,6 +2258,10 @@ const amb = {
     osc.connect(pulse).connect(chirp).connect(this.crickG).connect(this.bus); osc.start(); lfo.start(); lfo2.start();
     // the Listening Stone's hum
     this.humG = ctx.createGain(); this.humG.gain.value = 0; this.humG.connect(this.bus);
+    // buses for the recorded beds
+    this.birdG = ctx.createGain(); this.birdG.gain.value = 0; this.birdG.connect(this.bus); this.birdBed = bedLayer(this.birdG);
+    this.crickBedG = ctx.createGain(); this.crickBedG.gain.value = 0; this.crickBedG.connect(this.bus); this.crickBed = bedLayer(this.crickBedG);
+    loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
   },
   voice(pan, gain, lowpass) {   // a short-lived output chain: gain → (lowpass) → pan → bus
@@ -2240,6 +2287,7 @@ const amb = {
   },
   owl() {
     if (!this.ready || audio.muted) return;
+    if (buf.owl) { playSample('owl', { gain: 0.5, pan: (Math.random() * 2 - 1) * 0.8, lowpass: 2400, rate: 0.96 + Math.random() * 0.08 }); return; }
     const out = this.voice((Math.random() * 2 - 1) * 0.8, 0, 900), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.07;
     this.tone(out, t, 0.45, 390, 360, 0.8); this.tone(out, t + 0.75, 0.2, 380, 370, 0.6); this.tone(out, t + 1.0, 0.55, 385, 340, 0.7);
   },
@@ -2285,9 +2333,18 @@ function updateAmbience(dt) {
   // birds by day, with a dawn chorus
   const day = smooth(-0.04, 0.12, sunElev), dawn = hour > 5 && hour < 8.5 ? 2.4 : 1;
   const rate = 0.45 * day * (0.15 + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
-  if (Math.random() < rate * dt) amb.bird();
+  if (haveBirds()) {
+    const level = clamp(1.1 * day * (0.25 + dens * 0.9) * (1 - W.rain) * calm * high * (dawn > 1 ? 1.25 : 1), 0, 1.2);
+    amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 2.5);
+    if (level > 0.02) runBed(amb.birdBed, BIRD_BEDS, dawn > 1 ? 'birds_dawn' : null);
+  } else if (Math.random() < rate * dt) amb.bird();
   owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
-  amb.crickG.gain.setTargetAtTime(0.006 * nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4), t, 1.5);
+  const crick = nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4);
+  if (buf.crickets) {
+    amb.crickG.gain.setTargetAtTime(0, t, 0.5);
+    amb.crickBedG.gain.setTargetAtTime(audio.muted ? 0 : 0.7 * crick, t, 2);
+    if (crick > 0.02) runBed(amb.crickBed, ['crickets']);
+  } else amb.crickG.gain.setTargetAtTime(0.006 * crick, t, 1.5);
   // water nearby
   let wd = 1e9, ws = null; for (const s of waterSpots) { const d = Math.max(0, dist2(px, pz, s.x, s.z) - s.r); if (d / s.k < wd) { wd = d / s.k; ws = s; } }
   const wg = ws ? distGain(wd, 9) * ws.k : 0;
@@ -2594,7 +2651,7 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;
 </script>
