@@ -89,8 +89,25 @@ The challenges are weather, gathering resources, and the distance between safe p
   `GH_TOKEN=$(gh auth token --user rhymehold) git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push`
   The service worker cache name changes on every build, so installed copies update on their next online launch.
 
+## Code structure (refactor 2026-12-03, behaviour unchanged)
+`src/` parts are concatenated in filename order into one module (`./build.sh`). Order matters only for code that runs at load:
+the world is generated from one seeded random sequence, so moving rand()-consuming code between files changes the valley (the tests catch it).
+- `10_world` terrain, sites, path, ponds, settlements, discovery spots · `20_bake` vegetation placement, ground colour, normals
+- `30_render` quality tiers, renderer, shared uniforms and GLSL (`NOISE_GLSL`, `GLSL`), terrain, grass · `40_props` blob geometry, chunked vegetation (LOD), berries, firewood
+- `50_places` cottages, wells, baskets, Old Tree, Hollow Rock, windmill, shrine, ponds, campfire · `60_weather` clouds, motes, rain, post-processing, time of day, weather
+- `65_paintsky` painted sky dome, matte-painted ranges, cloud banks
+- `70_state` **TUNING** (all balance numbers), state, player, saves · `71_sound` audio core, footsteps, effects · `72_ui` cards, toasts, HUD, map, bag, endings
+- `73_actions` gathering, eating, drinking, resting · `74_input` keyboard and mouse · `75_player` movement, needs
+- `76_pois` discoveries · `77_life` sheep, pilgrim, birds, rings, stars, rainbow, smoke · `78_ambience` recordings and synthesized ambience
+- `79_camp` camp and follow-the-path · `80_touch` touch controls · `82_gamepad` controllers · `90_start` main loop, debug hooks
+- Kept deliberately compact (one statement group per line). Prettier was tried and rejected because it doubled the length.
+
 ## Testing
-- Headless screenshots: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
+- **Regression suite (in the repo):** `cd tests && npm install && node run.mjs baseline` records the reference (world layout + 8 screenshots, kept out of git);
+  `node run.mjs` compares (world identical, screenshots pixel-identical) and runs 33 gameplay checks (gathering, eating, discoveries, rest/save, camp, cooking,
+  follow path, pilgrim, cold, controller, interruption save/resume, recordings). Takes about 3 minutes. `?test` makes runs repeatable (seeded Math.random, fixed frame time).
+  **Re-record the baseline whenever a change is meant to alter the look or the world.**
+- Old ad-hoc scripts: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
   URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`.
   `?debug` enables F (fly) and T (+1 hour). In preview/debug, `window._game` exposes state for logic tests (`/tmp/wwtest/logic.mjs`, `cold.mjs`).
 - Verified headless: all interactions, rest/save, mist after sleep, cold drain at night on the summit, rendering of every site.
