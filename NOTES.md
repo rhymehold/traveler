@@ -66,6 +66,14 @@ The challenges are weather, gathering resources, and the distance between safe p
   Tested with phone emulation (844×390, touch): starts, touch UI works, the service worker registers.
 - **Not yet tested on a real phone:** performance, load time (terrain + sky painting are generated at load, so pre-baking them is the next step if it's slow), and iOS Safari behaviour.
 
+## Hosting (2026-12-03)
+- Public repo **https://github.com/rhymehold/traveler** (the user's personal account `rhymehold`; NOT the work login `saizr_roche`, which stays the active gh account).
+  The game is live at **https://rhymehold.github.io/traveler/** (GitHub Pages from `main` /docs).
+- Commits use `rhymehold <340102901+rhymehold@users.noreply.github.com>` (repo-local git config).
+- To publish an update: `./build.sh`, commit, then push with the personal token:
+  `GH_TOKEN=$(gh auth token --user rhymehold) git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push`
+  The service worker cache name changes on every build, so installed copies update on their next online launch.
+
 ## Testing
 - Headless screenshots: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
   URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`.
