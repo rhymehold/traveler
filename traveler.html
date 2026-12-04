@@ -487,7 +487,32 @@ const U = {
   uTime: { value: 0 }, uHeight: { value: heightTex }, uColor: { value: colorTex }, uNormal: { value: normalTex },
   uPlayer: { value: new THREE.Vector3() }, uWind: { value: WIND.clone() }, uWindStr: { value: 0.6 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uSun: { value: new THREE.Color() }, uAmbient: { value: new THREE.Color() }, uNight: { value: 0 }, uRain: { value: 0 },
+  // atmosphere: gust wave phases (integrated in the main loop), cloud shadows, wetness after rain, valley mist
+  uGust: { value: new THREE.Vector2() }, uCloudShadow: { value: 0 }, uCloudThr: { value: 0.8 }, uWet: { value: 0 },
+  uMist: { value: 0 }, uMistCol: { value: new THREE.Color() },
 };
+// Gusts: rolling waves of wind moving downwind. Shared by the grass, the trees and (in JS, gustAt) the wind sound,
+// so a gust you see coming is one you hear. Phases are integrated over time so changing wind strength never jumps.
+const GUST_GLSL = /* glsl */`
+float gustField(vec2 p, vec2 phase, vec2 wind) {
+  vec2 wd = normalize(wind); float a = dot(p, wd), b = dot(p, vec2(-wd.y, wd.x));
+  float g = 0.5 + 0.3 * sin(a * 0.045 - phase.x + sin(b * 0.021) * 1.7) + 0.2 * sin(a * 0.083 + b * 0.031 - phase.y);
+  return smoothstep(0.45, 0.95, g);
+}
+`;
+function gustAt(x, z) {
+  const a = x * WIND.x + z * WIND.y, b = -x * WIND.y + z * WIND.x, ph = U.uGust.value;
+  return smooth(0.45, 0.95, 0.5 + 0.3 * Math.sin(a * 0.045 - ph.x + Math.sin(b * 0.021) * 1.7) + 0.2 * Math.sin(a * 0.083 + b * 0.031 - ph.y));
+}
+// Cloud shadows: large soft patches drifting with the wind (about the speed of the 3D clouds).
+const CLOUD_GLSL = /* glsl */`
+uniform float uCloudShadow, uCloudThr;
+float cloudLight(vec2 p, float t, vec2 wind) {
+  vec2 q = p * 0.0035 - normalize(wind) * t * 0.012;
+  float n = vnoise(q) * 0.62 + vnoise(q * 2.3 + 7.0) * 0.38;
+  return 1.0 - smoothstep(uCloudThr, uCloudThr + 0.14, n) * uCloudShadow;
+}
+`;
 // value noise shared by every shader: hash → vnoise → vfbm (5 octaves)
 const NOISE_GLSL = /* glsl */`
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -508,8 +533,38 @@ float hAt(vec2 p) {
 vec2 uvAt(vec2 p) { return ((p - WO) / WC + 0.5) / WN; }
 ${NOISE_GLSL}
 float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }
+${GUST_GLSL}
+${CLOUD_GLSL}
 `;
-const withFog = u => ({ ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...u });
+const withFog = u => ({ ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uMist: U.uMist, uMistCol: U.uMistCol, ...u });
+
+/* ============================ atmosphere: mist in the fog, cloud shadows & wetness on every painted surface ============================ */
+// Valley mist pools in the low ground: every fogged shader gets it through three's fog chunks.
+// The valley floor rises from ~14 m in the south to ~52 m in the north (same rise as baseHeight).
+THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogWorld;\n#endif';
+THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogDepth = - mvPosition.z;\nvFogWorld = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);\n#endif';
+THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float uMist; uniform vec3 uMistCol;\nvarying float vFogDepth; varying vec3 vFogWorld;\n#endif';
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
+  float floorY = 14.0 + clamp((400.0 - vFogWorld.z) / 1700.0, 0.0, 1.0) * 38.0;
+  float mist = uMist * (1.0 - smoothstep(2.0, 26.0, vFogWorld.y - floorY)) * (1.0 - exp(-vFogDepth / 55.0));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(mist, 0.0, 0.93));
+#endif`;
+// Every MeshToonMaterial (terrain, trees, rocks, buildings…) is patched for cloud shadows and wetness.
+function patchToon(sh) {
+  for (const k of ['uTime', 'uWind', 'uGust', 'uCloudShadow', 'uCloudThr', 'uWet', 'uMist', 'uMistCol']) sh.uniforms[k] = U[k];
+  sh.vertexShader = 'varying vec2 vCloudW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vec4 cloudW = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      cloudW = instanceMatrix * cloudW;
+    #endif
+    vCloudW = (modelMatrix * cloudW).xz;`);
+  sh.fragmentShader = 'uniform float uTime, uWet; uniform vec2 uWind;\nvarying vec2 vCloudW;\n' + NOISE_GLSL + CLOUD_GLSL + sh.fragmentShader
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= cloudLight(vCloudW, uTime, uWind);')
+    .replace('#include <opaque_fragment>', 'outgoingLight *= mix(1.0, 0.8, uWet);\n#include <opaque_fragment>');
+}
+THREE.MeshToonMaterial.prototype.onBeforeCompile = patchToon;
 
 /* ============================ sky, stars, far ranges ============================ */
 const skyU = { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
@@ -535,6 +590,16 @@ scene.add(sun, sun.target);
 /* ============================ terrain (tiles share the baked textures) ============================ */
 {
   const TILE = 80, mat = new THREE.MeshToonMaterial({ map: colorTex, gradientMap: gradTex });
+  mat.onBeforeCompile = sh => {   // puddles: on bare ground (paths, yards; grass tallness is in the map's alpha) reflect the sky after rain
+    patchToon(sh); sh.uniforms.uSkyRef = waterU.uSkyRef;
+    sh.vertexShader = 'varying float vUpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vUpN = normal.y;');   // the terrain mesh is in world space
+    sh.fragmentShader = 'uniform vec3 uSkyRef;\nvarying float vUpN;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  float bareG = 1.0 - smoothstep(0.06, 0.3, diffuseColor.a); diffuseColor.a = 1.0;')
+      .replace('outgoingLight *= mix(1.0, 0.8, uWet);', `outgoingLight *= mix(1.0, 0.8, uWet);
+  float pn = vnoise(vCloudW * 0.33) * 0.65 + vnoise(vCloudW * 1.1 + 3.0) * 0.35;
+  float puddle = smoothstep(0.6, 0.66, pn) * bareG * smoothstep(0.3, 0.85, uWet) * smoothstep(0.97, 0.995, vUpN);   // only on flat ground
+  outgoingLight = mix(outgoingLight, uSkyRef * 0.95, puddle * 0.8);`);
+  };
   for (let tz = 0; tz < NZ - 1; tz += TILE) for (let tx = 0; tx < NX - 1; tx += TILE) {
     const w = Math.min(TILE, NX - 1 - tx), hg = Math.min(TILE, NZ - 1 - tz), vc = (w + 1) * (hg + 1);
     const pos = new Float32Array(vc * 3), nor = new Float32Array(vc * 3), uv = new Float32Array(vc * 2), idx = [];
@@ -569,7 +634,7 @@ const grass = (() => {
     fog: true, side: THREE.DoubleSide, uniforms: withFog({ ...U, uRadius: { value: GRASS_R } }),
     vertexShader: GLSL + /* glsl */`
       #include <fog_pars_vertex>
-      uniform sampler2D uColor, uNormal; uniform float uTime, uRadius, uWindStr, uRain; uniform vec3 uPlayer, uSunDir, uSun, uAmbient; uniform vec2 uWind;
+      uniform sampler2D uColor, uNormal; uniform float uTime, uRadius, uWindStr, uRain, uWet; uniform vec3 uPlayer, uSunDir, uSun, uAmbient; uniform vec2 uWind, uGust;
       attribute vec3 aOffset; varying vec3 vColor;
       void main() {
         vec2 world = uPlayer.xz + mod(aOffset.xy - uPlayer.xz + uRadius, 2.0 * uRadius) - uRadius;
@@ -585,8 +650,7 @@ const grass = (() => {
         float ground = hAt(world);
         vec3 p = vec3(world.x + side.x * position.x * w, ground - 0.1 + t * h, world.y + side.y * position.x * w);
         vec2 wd = normalize(uWind);
-        float gust = vnoise(world * 0.03 - wd * uTime * (0.6 + 0.5 * uWindStr));
-        gust = smoothstep(0.3, 0.95, gust) * (0.65 + 0.35 * sin(dot(world, wd) * 0.07 - uTime * (1.0 + uWindStr)));
+        float gust = gustField(world, uGust, uWind) * (0.75 + 0.25 * vnoise(world * 0.05));
         float flutter = sin(uTime * (2.5 + 2.0 * uWindStr) + r * 40.0 + world.x * 0.6) * 0.5;
         vec2 bend = wd * (0.12 + 0.75 * gust) * uWindStr + vec2(-wd.y, wd.x) * flutter * 0.14 * uWindStr;
         bend = bend / max(1.0, length(bend) / 1.4);
@@ -595,7 +659,7 @@ const grass = (() => {
         vec2 dp = world - uPlayer.xz; float dl = length(dp);
         float push = (1.0 - smoothstep(0.3, 1.4, dl)) * step(uPlayer.y - ground, 2.2);
         p.xz += dp / max(dl, 0.001) * push * t * h * 0.9; p.y -= push * t * h * 0.45;
-        vec3 base = gc.rgb * (1.0 - uRain * 0.18);
+        vec3 base = gc.rgb * mix(1.0, 0.8, uWet);
         vec3 col = mix(base * 0.62, base * 1.2 + vec3(0.02, 0.025, 0.0), t);
         col += vec3(0.09, 0.10, 0.05) * gust * t * min(uWindStr, 1.2);
         col *= 0.9 + 0.2 * fract(r * 31.1);
@@ -606,7 +670,8 @@ const grass = (() => {
         float lit = ramp(dot(normalize(n), uSunDir) * 0.5 + 0.5);
         vec3 V = normalize(p - cameraPosition);
         float trans = pow(max(dot(V, uSunDir), 0.0), 5.0) * t * lit;
-        vColor = col * (uAmbient + uSun * lit) + base * uSun * trans * 0.9;
+        float cl = cloudLight(world, uTime, uWind);
+        vColor = col * (uAmbient + uSun * lit * cl) + base * uSun * trans * 0.9 * cl;
         vec4 mvPosition = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -649,8 +714,8 @@ function blobGeo({ count, spread, rad, detail = 1, stretchY = 1, lift = 0, flatB
 const swayMat = (opts, amount = 0.035) => {
   const m = new THREE.MeshToonMaterial({ gradientMap: gradTex, vertexColors: true, ...opts });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uWindStr = U.uWindStr;
-    sh.vertexShader = 'uniform float uTime, uWindStr; uniform vec2 uWind;\n' + sh.vertexShader.replace('#include <project_vertex>', /* glsl */`
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uWindStr = U.uWindStr; sh.uniforms.uGust = U.uGust;
+    sh.vertexShader = 'uniform float uTime, uWindStr; uniform vec2 uWind, uGust;\n' + GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', /* glsl */`
       vec4 mvPosition = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         mvPosition = instanceMatrix * mvPosition; vec3 ip = instanceMatrix[3].xyz;
@@ -659,10 +724,11 @@ const swayMat = (opts, amount = 0.035) => {
       #endif
       mvPosition = modelMatrix * mvPosition;
       float hgt = max(mvPosition.y - ip.y - 2.0, 0.0);
-      float sw = sin(uTime * (0.9 + 0.8 * uWindStr) + ip.x * 0.05 + ip.z * 0.03) * 0.6 + sin(uTime * 2.9 + ip.z * 0.11) * 0.25 + 0.5;
+      float sw = gustField(ip.xz, uGust, uWind) * 1.1 + sin(uTime * 2.9 + ip.z * 0.11) * 0.2 + 0.25;   // trees bend as a gust passes
       mvPosition.xz += normalize(uWind) * sw * hgt * ${amount.toFixed(3)} * uWindStr * 1.6;
       mvPosition = viewMatrix * mvPosition;
       gl_Position = projectionMatrix * mvPosition;`);
+    patchToon(sh);
   };
   return m;
 };
@@ -943,7 +1009,7 @@ for (const p of PONDS) {
     fragmentShader: GLSL + /* glsl */`
       #include <common>
       #include <fog_pars_fragment>
-      uniform float uTime, uLevel, uRain; uniform vec3 uDeep, uShallow, uFoam, uSkyRef, uLight, uSunDir, uSun; varying vec3 vW;
+      uniform float uTime, uLevel, uRain; uniform vec2 uWind; uniform vec3 uDeep, uShallow, uFoam, uSkyRef, uLight, uSunDir, uSun; varying vec3 vW;
       void main() {
         float depth = uLevel - hAt(vW.xz); if (depth < -0.05) discard;
         vec2 q = vW.xz * 0.25;
@@ -955,7 +1021,7 @@ for (const p of PONDS) {
         float spec = smoothstep(0.988, 0.996, dot(reflect(-V, Nn), uSunDir));
         float drops = uRain * smoothstep(0.93, 0.99, vnoise(vW.xz * 3.0 + floor(uTime * 6.0) * 7.3));
         float foam = max(smoothstep(0.35, 0.05, depth + (rip - 0.5) * 0.2), drops);
-        c = mix(c, uFoam * uLight * 1.1, foam) + uSun * spec * 1.4;
+        c = mix(c, uFoam * uLight * 1.1, foam) + uSun * spec * 1.4 * cloudLight(vW.xz, uTime, uWind);
         gl_FragColor = vec4(c, max(mix(0.6, 0.95, smoothstep(0.0, 1.5, depth)), foam));
         #include <fog_fragment>
       }` }));
@@ -1103,11 +1169,11 @@ const KEYS = [
   { e: 1.0, top: 0x4b88d6, hor: 0xcfe4f0, sun: 0xfff4e2, si: 3.2, sky: 0xbcd6f2, gnd: 0x6b6a45, hi: 1.6, cl: 0xffffff, cs: 0xa8b4d4 },
 ];
 const WEATHER = {
-  clear: { cover: 0.15, rain: 0, wind: 0.6, fog: 1.0 },
-  cloudy: { cover: 0.65, rain: 0, wind: 0.95, fog: 0.5 },
-  rain: { cover: 0.95, rain: 0.65, wind: 1.1, fog: 0.13 },
-  storm: { cover: 1.0, rain: 1.0, wind: 2.1, fog: 0.08 },
-  mist: { cover: 0.45, rain: 0, wind: 0.25, fog: 0.045 },
+  clear: { cover: 0.15, rain: 0, wind: 0.6, fog: 1.0, mist: 0 },
+  cloudy: { cover: 0.65, rain: 0, wind: 0.95, fog: 0.5, mist: 0 },
+  rain: { cover: 0.95, rain: 0.65, wind: 1.1, fog: 0.13, mist: 0.15 },
+  storm: { cover: 1.0, rain: 1.0, wind: 2.1, fog: 0.08, mist: 0 },
+  mist: { cover: 0.45, rain: 0, wind: 0.25, fog: 0.3, mist: 0.88 },     // mist lies in the valley; the ridges rise out of it
 };
 const WEATHER_MSG = {
   clear: 'The clouds part. The valley opens up around you.',
@@ -1126,7 +1192,7 @@ function weatherAt(min) {
   if (hour > 4 && hour < 9 && hash1(period + 0.5) < 0.3) return 'mist';
   return r < 0.4 ? 'clear' : r < 0.7 ? 'cloudy' : r < 0.88 ? 'rain' : 'storm';
 }
-const W = { ...WEATHER.clear }; let wName = 'clear';
+const W = { ...WEATHER.clear }; let wName = 'clear', wetness = 0;
 const cA = new THREE.Color(), cB = new THREE.Color();
 const env = { top: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), sky: new THREE.Color(), gnd: new THREE.Color(), cl: new THREE.Color(), cs: new THREE.Color(), si: 0, hi: 0 };
 const sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
@@ -1135,7 +1201,10 @@ function updateWeather(dtGame, dtReal, snap = false) {
   const n = weatherAt(state.gameMin);
   if (n !== wName) { wName = n; if (!snap) toast(WEATHER_MSG[n]); }
   const k = snap ? 1 : 1 - Math.exp(-dtGame / 35);
-  for (const f of ['cover', 'rain', 'wind', 'fog']) W[f] += (WEATHER[n][f] - W[f]) * k;
+  for (const f of ['cover', 'rain', 'wind', 'fog', 'mist']) W[f] += (WEATHER[n][f] - W[f]) * k;
+  // the ground gets wet in rain (about half an hour) and dries afterwards (an hour or two, faster in sun and wind)
+  if (snap) wetness = W.rain > 0.2 ? 0.9 : 0;
+  else wetness = clamp(wetness + dtGame / 60 * (W.rain > 0.15 ? 2.5 * W.rain : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
   if (W.rain > 0.8 && W.wind > 1.6) { nextFlash -= dtReal; if (nextFlash < 0) { flash = 1; nextFlash = 8 + Math.random() * 14; setTimeout(thunder, 900 + Math.random() * 2200); } }
   flash = Math.max(0, flash - dtReal * 3.5);
 }
@@ -1164,7 +1233,14 @@ function updateSky() {
   U.uSunDir.value.copy(lightDir); U.uNight.value = nightF;
   U.uSun.value.copy(env.sun).multiplyScalar(env.si / Math.PI);
   U.uAmbient.value.copy(env.sky).multiplyScalar((env.hi + flash * 2) / Math.PI);
-  U.uWindStr.value = W.wind; U.uRain.value = W.rain;
+  U.uWindStr.value = W.wind; U.uRain.value = W.rain; U.uWet.value = wetness;
+  // cloud shadows: crisp patches under broken cloud, none under full overcast (the light is already flat) or at night
+  U.uCloudShadow.value = 0.6 * smooth(-0.02, 0.15, e) * smooth(0.05, 0.3, W.cover) * (1 - smooth(0.82, 1.0, W.cover));
+  U.uCloudThr.value = lerp(0.82, 0.52, clamp(W.cover / 0.8, 0, 1));
+  // valley mist: from the weather, on calm mornings at dawn, and a little after rain
+  const hourNow = (state.gameMin % 1440) / 60, dawnMist = 0.42 * smooth(4.5, 5.8, hourNow) * (1 - smooth(7.0, 9.0, hourNow)) * (1 - smooth(0.7, 1.2, W.wind));
+  U.uMist.value = clamp(Math.max(W.mist, dawnMist, 0.22 * wetness), 0, 0.92);
+  U.uMistCol.value.copy(env.hor).lerp(env.sun, 0.22 * smooth(0, 0.3, e)).multiplyScalar(1.04);
   waterU.uLight.value.copy(env.sky).multiplyScalar(env.hi / Math.PI * 0.75).add(cA.copy(env.sun).multiplyScalar(env.si / Math.PI * 0.55));
   waterU.uSkyRef.value.copy(env.hor).lerp(env.top, 0.4);
   cloudU.uLit.value.copy(env.cl); cloudU.uShade.value.copy(env.cs); cloudU.uHaze.value.copy(env.hor);
@@ -1467,7 +1543,7 @@ function sfx(k) {
 function updateAudio() {
   if (!audio) return;
   const t = audio.ctx.currentTime, s = siteHere(), sheltered = s && (s.id === 'hollow' || s.kind === 'village');
-  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = 0.5 + 0.5 * Math.sin(U.uTime.value * 0.37) * Math.sin(U.uTime.value * 0.11 + 1.3);
+  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = gustAt(player.pos.x, player.pos.z);   // the same gusts that roll through the grass
   audio.master.gain.setTargetAtTime(audio.muted ? 0 : 1, t, 0.3);
   audio.wind.g.gain.setTargetAtTime((0.03 + W.wind * (0.04 + gust * 0.05) + alt * 0.08) * (sheltered ? 0.5 : 1), t, 0.5);
   audio.wind.f.frequency.setTargetAtTime(300 + W.wind * 250 + gust * 300 + alt * 300, t, 0.6);
@@ -2239,6 +2315,36 @@ function loadSamples() {
 }
 const BIRD_BEDS = ['birds_forest', 'birds_chaffinch', 'birds_blackbird', 'birds_chiffchaff'];
 const haveBirds = () => BIRD_BEDS.some(n => buf[n]);
+// Birds sing from particular trees, one at a time, with silence in between: less is more.
+// activity over the day: dawn chorus, a lively morning, a quiet midday, some evening song, nothing at night
+function birdActivity(h) {
+  return h < 4.8 ? 0 : h < 5.5 ? smooth(4.8, 5.5, h) : h < 8 ? 1 : h < 11 ? lerp(1, 0.55, (h - 8) / 3) : h < 15 ? lerp(0.55, 0.2, smooth(11, 13, h)) :
+    h < 17 ? lerp(0.2, 0.5, (h - 15) / 2) : h < 19.5 ? 0.5 : h < 20.5 ? lerp(0.5, 0, h - 19.5) : 0;
+}
+const SONGS = { day: ['birds_chaffinch', 'birds_chiffchaff', 'birds_blackbird'], dusk: ['birds_blackbird', 'birds_blackbird', 'birds_chaffinch'] };
+let songT = 4;
+function placeListener() {
+  const L = audio.ctx.listener, t = audio.ctx.currentTime, f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (L.positionX) { L.positionX.setValueAtTime(camera.position.x, t); L.positionY.setValueAtTime(camera.position.y, t); L.positionZ.setValueAtTime(camera.position.z, t);
+    L.forwardX.setValueAtTime(f.x, t); L.forwardY.setValueAtTime(f.y, t); L.forwardZ.setValueAtTime(f.z, t); L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t); }
+  else { L.setPosition(camera.position.x, camera.position.y, camera.position.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+}
+function singFromTree(hour) {
+  const near = [];
+  for (const tr of veg.round) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const tr of veg.poplar) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  if (!near.length) return;
+  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? SONGS.dusk : SONGS.day;
+  const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
+  const ctx = audio.ctx, t = ctx.currentTime + 0.05, dur = Math.min(b.duration - 1, 5 + Math.random() * 7), off = Math.random() * Math.max(0, b.duration - dur - 0.5);
+  const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createPanner();
+  src.buffer = b; src.playbackRate.value = 0.96 + Math.random() * 0.08;
+  Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 9, rolloffFactor: 1.3 });
+  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + 5 * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + 5 * tree.s, tree.z);
+  const level = 0.55 * 0.05 / SND[name];
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.4); g.gain.setValueAtTime(level, t + dur - 0.6); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  src.connect(g).connect(p).connect(amb.bus); src.start(t, off, dur);
+}
 function playSample(name, { gain = 1, rate = 1, pan = 0, lowpass = 0, fadeIn = 0, out } = {}) {
   const ctx = audio.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), t = ctx.currentTime + 0.01;
   src.buffer = buf[name]; src.playbackRate.value = rate; p.pan.value = pan;
@@ -2286,6 +2392,13 @@ const amb = {
     this.humG = ctx.createGain(); this.humG.gain.value = 0; this.humG.connect(this.bus);
     // buses for the recorded beds
     this.birdG = ctx.createGain(); this.birdG.gain.value = 0; this.birdG.connect(this.bus); this.birdBed = bedLayer(this.birdG);
+    // wind layers: leaves rustling in groves, a thin whistle on high, exposed ground
+    const leaves = ctx.createBufferSource(); leaves.buffer = audio.white; leaves.loop = true;
+    const lf = ctx.createBiquadFilter(); lf.type = 'highpass'; lf.frequency.value = 2600; this.leavesG = ctx.createGain(); this.leavesG.gain.value = 0;
+    leaves.connect(lf).connect(this.leavesG).connect(this.bus); leaves.start();
+    const wh = ctx.createBufferSource(); wh.buffer = noiseBuf(ctx, 3, false); wh.loop = true;
+    this.whF = ctx.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.frequency.value = 1100; this.whF.Q.value = 9; this.whG = ctx.createGain(); this.whG.gain.value = 0;
+    wh.connect(this.whF).connect(this.whG).connect(this.bus); wh.start();
     this.crickBedG = ctx.createGain(); this.crickBedG.gain.value = 0; this.crickBedG.connect(this.bus); this.crickBed = bedLayer(this.crickBedG);
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
@@ -2359,11 +2472,24 @@ function updateAmbience(dt) {
   // birds by day, with a dawn chorus
   const day = smooth(-0.04, 0.12, sunElev), dawn = hour > 5 && hour < 8.5 ? 2.4 : 1;
   const rate = 0.45 * day * (0.15 + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
+  placeListener();
   if (haveBirds()) {
-    const level = clamp(1.1 * day * (0.25 + dens * 0.9) * (1 - W.rain) * calm * high * (dawn > 1 ? 1.25 : 1), 0, 1.2);
-    amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 2.5);
-    if (level > 0.02) runBed(amb.birdBed, BIRD_BEDS, dawn > 1 ? 'birds_dawn' : null);
-  } else if (Math.random() < rate * dt) amb.bird();
+    const act = birdActivity(hour) * (1 - W.rain) * calm * high;
+    // single songs from nearby trees; long pauses in open country and at midday
+    songT -= dt;
+    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 + dens) singFromTree(hour); }
+    // beds only where they belong: the dawn chorus, and a soft woodland murmur deep in groves
+    const dawnBed = hour > 5 && hour < 7.8 ? smooth(5, 5.6, hour) * (1 - smooth(7.2, 7.8, hour)) : 0;
+    const grove = smooth(0.45, 0.8, dens) * act;
+    const level = clamp(0.55 * dawnBed * (0.4 + dens) + 0.35 * grove, 0, 0.8) * (1 - W.rain) * calm * high;
+    amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 3);
+    if (level > 0.02) runBed(amb.birdBed, dawnBed > 0.1 ? ['birds_dawn'] : ['birds_forest'], null);
+  } else if (Math.random() < rate * dt * 0.5) amb.bird();
+  // the wind you see is the wind you hear: gusts at your position drive leaves and the ridge whistle
+  const gust = gustAt(px, pz), alt = smooth(90, 230, player.pos.y);
+  amb.leavesG.gain.setTargetAtTime(audio.muted ? 0 : 0.035 * dens * W.wind * (0.25 + 0.75 * gust), t, 0.35);
+  amb.whG.gain.setTargetAtTime(audio.muted ? 0 : 0.05 * alt * smooth(0.7, 1.8, W.wind) * (0.3 + 0.7 * gust), t, 0.5);
+  amb.whF.frequency.setTargetAtTime(900 + 500 * gust + 200 * W.wind, t, 0.6);
   owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
   const crick = nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4);
   if (buf.crickets) {
@@ -2645,6 +2771,7 @@ function frame(now = performance.now()) {
   const dtGame = running ? dt * RATE : 0;
   state.gameMin += dtGame;
   U.uTime.value = t; grade.uniforms.uTime.value = t;
+  U.uGust.value.x += dt * (0.9 + 0.5 * W.wind); U.uGust.value.y += dt * (1.4 + 0.6 * W.wind);   // gust waves travel faster in stronger wind
   updatePlayer(running ? dt : 0);
   updateWeather(dtGame, running ? dt : 0);
   updateSky(); updatePaintSky(dt);

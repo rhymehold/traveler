@@ -22,6 +22,7 @@ function frame(now = performance.now()) {
   const dtGame = running ? dt * RATE : 0;
   state.gameMin += dtGame;
   U.uTime.value = t; grade.uniforms.uTime.value = t;
+  U.uGust.value.x += dt * (0.9 + 0.5 * W.wind); U.uGust.value.y += dt * (1.4 + 0.6 * W.wind);   // gust waves travel faster in stronger wind
   updatePlayer(running ? dt : 0);
   updateWeather(dtGame, running ? dt : 0);
   updateSky(); updatePaintSky(dt);

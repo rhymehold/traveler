@@ -126,11 +126,11 @@ const KEYS = [
   { e: 1.0, top: 0x4b88d6, hor: 0xcfe4f0, sun: 0xfff4e2, si: 3.2, sky: 0xbcd6f2, gnd: 0x6b6a45, hi: 1.6, cl: 0xffffff, cs: 0xa8b4d4 },
 ];
 const WEATHER = {
-  clear: { cover: 0.15, rain: 0, wind: 0.6, fog: 1.0 },
-  cloudy: { cover: 0.65, rain: 0, wind: 0.95, fog: 0.5 },
-  rain: { cover: 0.95, rain: 0.65, wind: 1.1, fog: 0.13 },
-  storm: { cover: 1.0, rain: 1.0, wind: 2.1, fog: 0.08 },
-  mist: { cover: 0.45, rain: 0, wind: 0.25, fog: 0.045 },
+  clear: { cover: 0.15, rain: 0, wind: 0.6, fog: 1.0, mist: 0 },
+  cloudy: { cover: 0.65, rain: 0, wind: 0.95, fog: 0.5, mist: 0 },
+  rain: { cover: 0.95, rain: 0.65, wind: 1.1, fog: 0.13, mist: 0.15 },
+  storm: { cover: 1.0, rain: 1.0, wind: 2.1, fog: 0.08, mist: 0 },
+  mist: { cover: 0.45, rain: 0, wind: 0.25, fog: 0.3, mist: 0.88 },     // mist lies in the valley; the ridges rise out of it
 };
 const WEATHER_MSG = {
   clear: 'The clouds part. The valley opens up around you.',
@@ -149,7 +149,7 @@ function weatherAt(min) {
   if (hour > 4 && hour < 9 && hash1(period + 0.5) < 0.3) return 'mist';
   return r < 0.4 ? 'clear' : r < 0.7 ? 'cloudy' : r < 0.88 ? 'rain' : 'storm';
 }
-const W = { ...WEATHER.clear }; let wName = 'clear';
+const W = { ...WEATHER.clear }; let wName = 'clear', wetness = 0;
 const cA = new THREE.Color(), cB = new THREE.Color();
 const env = { top: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), sky: new THREE.Color(), gnd: new THREE.Color(), cl: new THREE.Color(), cs: new THREE.Color(), si: 0, hi: 0 };
 const sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
@@ -158,7 +158,10 @@ function updateWeather(dtGame, dtReal, snap = false) {
   const n = weatherAt(state.gameMin);
   if (n !== wName) { wName = n; if (!snap) toast(WEATHER_MSG[n]); }
   const k = snap ? 1 : 1 - Math.exp(-dtGame / 35);
-  for (const f of ['cover', 'rain', 'wind', 'fog']) W[f] += (WEATHER[n][f] - W[f]) * k;
+  for (const f of ['cover', 'rain', 'wind', 'fog', 'mist']) W[f] += (WEATHER[n][f] - W[f]) * k;
+  // the ground gets wet in rain (about half an hour) and dries afterwards (an hour or two, faster in sun and wind)
+  if (snap) wetness = W.rain > 0.2 ? 0.9 : 0;
+  else wetness = clamp(wetness + dtGame / 60 * (W.rain > 0.15 ? 2.5 * W.rain : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
   if (W.rain > 0.8 && W.wind > 1.6) { nextFlash -= dtReal; if (nextFlash < 0) { flash = 1; nextFlash = 8 + Math.random() * 14; setTimeout(thunder, 900 + Math.random() * 2200); } }
   flash = Math.max(0, flash - dtReal * 3.5);
 }
@@ -187,7 +190,14 @@ function updateSky() {
   U.uSunDir.value.copy(lightDir); U.uNight.value = nightF;
   U.uSun.value.copy(env.sun).multiplyScalar(env.si / Math.PI);
   U.uAmbient.value.copy(env.sky).multiplyScalar((env.hi + flash * 2) / Math.PI);
-  U.uWindStr.value = W.wind; U.uRain.value = W.rain;
+  U.uWindStr.value = W.wind; U.uRain.value = W.rain; U.uWet.value = wetness;
+  // cloud shadows: crisp patches under broken cloud, none under full overcast (the light is already flat) or at night
+  U.uCloudShadow.value = 0.6 * smooth(-0.02, 0.15, e) * smooth(0.05, 0.3, W.cover) * (1 - smooth(0.82, 1.0, W.cover));
+  U.uCloudThr.value = lerp(0.82, 0.52, clamp(W.cover / 0.8, 0, 1));
+  // valley mist: from the weather, on calm mornings at dawn, and a little after rain
+  const hourNow = (state.gameMin % 1440) / 60, dawnMist = 0.42 * smooth(4.5, 5.8, hourNow) * (1 - smooth(7.0, 9.0, hourNow)) * (1 - smooth(0.7, 1.2, W.wind));
+  U.uMist.value = clamp(Math.max(W.mist, dawnMist, 0.22 * wetness), 0, 0.92);
+  U.uMistCol.value.copy(env.hor).lerp(env.sun, 0.22 * smooth(0, 0.3, e)).multiplyScalar(1.04);
   waterU.uLight.value.copy(env.sky).multiplyScalar(env.hi / Math.PI * 0.75).add(cA.copy(env.sun).multiplyScalar(env.si / Math.PI * 0.55));
   waterU.uSkyRef.value.copy(env.hor).lerp(env.top, 0.4);
   cloudU.uLit.value.copy(env.cl); cloudU.uShade.value.copy(env.cs); cloudU.uHaze.value.copy(env.hor);

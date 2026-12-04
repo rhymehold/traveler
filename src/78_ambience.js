@@ -14,6 +14,36 @@ function loadSamples() {
 }
 const BIRD_BEDS = ['birds_forest', 'birds_chaffinch', 'birds_blackbird', 'birds_chiffchaff'];
 const haveBirds = () => BIRD_BEDS.some(n => buf[n]);
+// Birds sing from particular trees, one at a time, with silence in between: less is more.
+// activity over the day: dawn chorus, a lively morning, a quiet midday, some evening song, nothing at night
+function birdActivity(h) {
+  return h < 4.8 ? 0 : h < 5.5 ? smooth(4.8, 5.5, h) : h < 8 ? 1 : h < 11 ? lerp(1, 0.55, (h - 8) / 3) : h < 15 ? lerp(0.55, 0.2, smooth(11, 13, h)) :
+    h < 17 ? lerp(0.2, 0.5, (h - 15) / 2) : h < 19.5 ? 0.5 : h < 20.5 ? lerp(0.5, 0, h - 19.5) : 0;
+}
+const SONGS = { day: ['birds_chaffinch', 'birds_chiffchaff', 'birds_blackbird'], dusk: ['birds_blackbird', 'birds_blackbird', 'birds_chaffinch'] };
+let songT = 4;
+function placeListener() {
+  const L = audio.ctx.listener, t = audio.ctx.currentTime, f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (L.positionX) { L.positionX.setValueAtTime(camera.position.x, t); L.positionY.setValueAtTime(camera.position.y, t); L.positionZ.setValueAtTime(camera.position.z, t);
+    L.forwardX.setValueAtTime(f.x, t); L.forwardY.setValueAtTime(f.y, t); L.forwardZ.setValueAtTime(f.z, t); L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t); }
+  else { L.setPosition(camera.position.x, camera.position.y, camera.position.z); L.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+}
+function singFromTree(hour) {
+  const near = [];
+  for (const tr of veg.round) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const tr of veg.poplar) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  if (!near.length) return;
+  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? SONGS.dusk : SONGS.day;
+  const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
+  const ctx = audio.ctx, t = ctx.currentTime + 0.05, dur = Math.min(b.duration - 1, 5 + Math.random() * 7), off = Math.random() * Math.max(0, b.duration - dur - 0.5);
+  const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createPanner();
+  src.buffer = b; src.playbackRate.value = 0.96 + Math.random() * 0.08;
+  Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 9, rolloffFactor: 1.3 });
+  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + 5 * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + 5 * tree.s, tree.z);
+  const level = 0.55 * 0.05 / SND[name];
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.4); g.gain.setValueAtTime(level, t + dur - 0.6); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  src.connect(g).connect(p).connect(amb.bus); src.start(t, off, dur);
+}
 function playSample(name, { gain = 1, rate = 1, pan = 0, lowpass = 0, fadeIn = 0, out } = {}) {
   const ctx = audio.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), t = ctx.currentTime + 0.01;
   src.buffer = buf[name]; src.playbackRate.value = rate; p.pan.value = pan;
@@ -61,6 +91,13 @@ const amb = {
     this.humG = ctx.createGain(); this.humG.gain.value = 0; this.humG.connect(this.bus);
     // buses for the recorded beds
     this.birdG = ctx.createGain(); this.birdG.gain.value = 0; this.birdG.connect(this.bus); this.birdBed = bedLayer(this.birdG);
+    // wind layers: leaves rustling in groves, a thin whistle on high, exposed ground
+    const leaves = ctx.createBufferSource(); leaves.buffer = audio.white; leaves.loop = true;
+    const lf = ctx.createBiquadFilter(); lf.type = 'highpass'; lf.frequency.value = 2600; this.leavesG = ctx.createGain(); this.leavesG.gain.value = 0;
+    leaves.connect(lf).connect(this.leavesG).connect(this.bus); leaves.start();
+    const wh = ctx.createBufferSource(); wh.buffer = noiseBuf(ctx, 3, false); wh.loop = true;
+    this.whF = ctx.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.frequency.value = 1100; this.whF.Q.value = 9; this.whG = ctx.createGain(); this.whG.gain.value = 0;
+    wh.connect(this.whF).connect(this.whG).connect(this.bus); wh.start();
     this.crickBedG = ctx.createGain(); this.crickBedG.gain.value = 0; this.crickBedG.connect(this.bus); this.crickBed = bedLayer(this.crickBedG);
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
@@ -134,11 +171,24 @@ function updateAmbience(dt) {
   // birds by day, with a dawn chorus
   const day = smooth(-0.04, 0.12, sunElev), dawn = hour > 5 && hour < 8.5 ? 2.4 : 1;
   const rate = 0.45 * day * (0.15 + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
+  placeListener();
   if (haveBirds()) {
-    const level = clamp(1.1 * day * (0.25 + dens * 0.9) * (1 - W.rain) * calm * high * (dawn > 1 ? 1.25 : 1), 0, 1.2);
-    amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 2.5);
-    if (level > 0.02) runBed(amb.birdBed, BIRD_BEDS, dawn > 1 ? 'birds_dawn' : null);
-  } else if (Math.random() < rate * dt) amb.bird();
+    const act = birdActivity(hour) * (1 - W.rain) * calm * high;
+    // single songs from nearby trees; long pauses in open country and at midday
+    songT -= dt;
+    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 + dens) singFromTree(hour); }
+    // beds only where they belong: the dawn chorus, and a soft woodland murmur deep in groves
+    const dawnBed = hour > 5 && hour < 7.8 ? smooth(5, 5.6, hour) * (1 - smooth(7.2, 7.8, hour)) : 0;
+    const grove = smooth(0.45, 0.8, dens) * act;
+    const level = clamp(0.55 * dawnBed * (0.4 + dens) + 0.35 * grove, 0, 0.8) * (1 - W.rain) * calm * high;
+    amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 3);
+    if (level > 0.02) runBed(amb.birdBed, dawnBed > 0.1 ? ['birds_dawn'] : ['birds_forest'], null);
+  } else if (Math.random() < rate * dt * 0.5) amb.bird();
+  // the wind you see is the wind you hear: gusts at your position drive leaves and the ridge whistle
+  const gust = gustAt(px, pz), alt = smooth(90, 230, player.pos.y);
+  amb.leavesG.gain.setTargetAtTime(audio.muted ? 0 : 0.035 * dens * W.wind * (0.25 + 0.75 * gust), t, 0.35);
+  amb.whG.gain.setTargetAtTime(audio.muted ? 0 : 0.05 * alt * smooth(0.7, 1.8, W.wind) * (0.3 + 0.7 * gust), t, 0.5);
+  amb.whF.frequency.setTargetAtTime(900 + 500 * gust + 200 * W.wind, t, 0.6);
   owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
   const crick = nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4);
   if (buf.crickets) {

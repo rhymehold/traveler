@@ -89,6 +89,19 @@ The challenges are weather, gathering resources, and the distance between safe p
   `GH_TOKEN=$(gh auth token --user rhymehold) git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push`
   The service worker cache name changes on every build, so installed copies update on their next online launch.
 
+## Atmosphere round (2026-12-04, user: "birdsong too omnipresent, less is more")
+- **Gusts as one field** (`GUST_GLSL` / `gustAt` in 30_render): drives grass waves, tree sway and the wind sound (main wind, leaves in groves, a whistle on high ground).
+  Phases `U.uGust` are integrated per frame (90_start), so changes in wind strength never make the waves jump.
+- **Cloud shadows** (`CLOUD_GLSL`): soft patches drifting with the wind on every toon surface (via `patchToon`, the MeshToonMaterial onBeforeCompile hook), grass and pond glints.
+  Strongest under broken cloud, none at full overcast or night (`U.uCloudShadow`, `uCloudThr` set in updateSky).
+- **Valley mist:** three's fog chunks are overridden so every fogged shader adds height mist that pools over the valley floor (floor ≈ 14 m south → 52 m north).
+  Sources: mist weather (mist 0.88, fog far now 0.3 instead of 0.045), calm dawns 4:30–9:00, and lightly after rain. Coloured by the horizon and the low sun.
+- **Wet world:** `wetness` builds in rain (about 30 min) and dries over 1–2 h (faster in sun and wind). Toon surfaces and grass darken; puddles reflecting the sky on bare,
+  flat ground (paths, yards), using the map alpha (grass tallness) plus vertex normal y.
+- **Birds:** single songs from a random tree 10–55 m away, as a 5–12 s excerpt through an HRTF PannerNode (true 3D, the listener follows the camera),
+  then 9–80 s of silence depending on time of day (birdActivity: dawn > morning > evening > midday) and tree density. Beds only for the dawn chorus (5:00–7:45) and a soft woodland murmur deep in groves.
+- The test baseline was re-recorded for the new look (2026-12-04).
+
 ## Code structure (refactor 2026-12-03, behaviour unchanged)
 `src/` parts are concatenated in filename order into one module (`./build.sh`). Order matters only for code that runs at load:
 the world is generated from one seeded random sequence, so moving rand()-consuming code between files changes the valley (the tests catch it).

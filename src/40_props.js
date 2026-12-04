@@ -26,8 +26,8 @@ function blobGeo({ count, spread, rad, detail = 1, stretchY = 1, lift = 0, flatB
 const swayMat = (opts, amount = 0.035) => {
   const m = new THREE.MeshToonMaterial({ gradientMap: gradTex, vertexColors: true, ...opts });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uWindStr = U.uWindStr;
-    sh.vertexShader = 'uniform float uTime, uWindStr; uniform vec2 uWind;\n' + sh.vertexShader.replace('#include <project_vertex>', /* glsl */`
+    sh.uniforms.uTime = U.uTime; sh.uniforms.uWind = U.uWind; sh.uniforms.uWindStr = U.uWindStr; sh.uniforms.uGust = U.uGust;
+    sh.vertexShader = 'uniform float uTime, uWindStr; uniform vec2 uWind, uGust;\n' + GUST_GLSL + sh.vertexShader.replace('#include <project_vertex>', /* glsl */`
       vec4 mvPosition = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         mvPosition = instanceMatrix * mvPosition; vec3 ip = instanceMatrix[3].xyz;
@@ -36,10 +36,11 @@ const swayMat = (opts, amount = 0.035) => {
       #endif
       mvPosition = modelMatrix * mvPosition;
       float hgt = max(mvPosition.y - ip.y - 2.0, 0.0);
-      float sw = sin(uTime * (0.9 + 0.8 * uWindStr) + ip.x * 0.05 + ip.z * 0.03) * 0.6 + sin(uTime * 2.9 + ip.z * 0.11) * 0.25 + 0.5;
+      float sw = gustField(ip.xz, uGust, uWind) * 1.1 + sin(uTime * 2.9 + ip.z * 0.11) * 0.2 + 0.25;   // trees bend as a gust passes
       mvPosition.xz += normalize(uWind) * sw * hgt * ${amount.toFixed(3)} * uWindStr * 1.6;
       mvPosition = viewMatrix * mvPosition;
       gl_Position = projectionMatrix * mvPosition;`);
+    patchToon(sh);
   };
   return m;
 };

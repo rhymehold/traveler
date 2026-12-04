@@ -199,7 +199,7 @@ for (const p of PONDS) {
     fragmentShader: GLSL + /* glsl */`
       #include <common>
       #include <fog_pars_fragment>
-      uniform float uTime, uLevel, uRain; uniform vec3 uDeep, uShallow, uFoam, uSkyRef, uLight, uSunDir, uSun; varying vec3 vW;
+      uniform float uTime, uLevel, uRain; uniform vec2 uWind; uniform vec3 uDeep, uShallow, uFoam, uSkyRef, uLight, uSunDir, uSun; varying vec3 vW;
       void main() {
         float depth = uLevel - hAt(vW.xz); if (depth < -0.05) discard;
         vec2 q = vW.xz * 0.25;
@@ -211,7 +211,7 @@ for (const p of PONDS) {
         float spec = smoothstep(0.988, 0.996, dot(reflect(-V, Nn), uSunDir));
         float drops = uRain * smoothstep(0.93, 0.99, vnoise(vW.xz * 3.0 + floor(uTime * 6.0) * 7.3));
         float foam = max(smoothstep(0.35, 0.05, depth + (rip - 0.5) * 0.2), drops);
-        c = mix(c, uFoam * uLight * 1.1, foam) + uSun * spec * 1.4;
+        c = mix(c, uFoam * uLight * 1.1, foam) + uSun * spec * 1.4 * cloudLight(vW.xz, uTime, uWind);
         gl_FragColor = vec4(c, max(mix(0.6, 0.95, smoothstep(0.0, 1.5, depth)), foam));
         #include <fog_fragment>
       }` }));

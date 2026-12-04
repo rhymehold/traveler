@@ -49,7 +49,7 @@ function sfx(k) {
 function updateAudio() {
   if (!audio) return;
   const t = audio.ctx.currentTime, s = siteHere(), sheltered = s && (s.id === 'hollow' || s.kind === 'village');
-  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = 0.5 + 0.5 * Math.sin(U.uTime.value * 0.37) * Math.sin(U.uTime.value * 0.11 + 1.3);
+  const alt = clamp((player.pos.y - 40) / 200, 0, 1), gust = gustAt(player.pos.x, player.pos.z);   // the same gusts that roll through the grass
   audio.master.gain.setTargetAtTime(audio.muted ? 0 : 1, t, 0.3);
   audio.wind.g.gain.setTargetAtTime((0.03 + W.wind * (0.04 + gust * 0.05) + alt * 0.08) * (sheltered ? 0.5 : 1), t, 0.5);
   audio.wind.f.frequency.setTargetAtTime(300 + W.wind * 250 + gust * 300 + alt * 300, t, 0.6);
