@@ -129,14 +129,23 @@ scene.add(sun, sun.target);
 {
   const TILE = 80, mat = new THREE.MeshToonMaterial({ map: colorTex, gradientMap: gradTex });
   mat.onBeforeCompile = sh => {   // puddles: on bare ground (paths, yards; grass tallness is in the map's alpha) reflect the sky after rain
-    patchToon(sh); sh.uniforms.uSkyRef = waterU.uSkyRef;
+    patchToon(sh); sh.uniforms.uSkyRef = waterU.uSkyRef; sh.uniforms.uRain = U.uRain;
     sh.vertexShader = 'varying float vUpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vUpN = normal.y;');   // the terrain mesh is in world space
-    sh.fragmentShader = 'uniform vec3 uSkyRef;\nvarying float vUpN;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uSkyRef; uniform float uRain;\nvarying float vUpN;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\n  float bareG = 1.0 - smoothstep(0.06, 0.3, diffuseColor.a); diffuseColor.a = 1.0;')
       .replace('outgoingLight *= mix(1.0, 0.8, uWet);', `outgoingLight *= mix(1.0, 0.8, uWet);
-  float pn = vnoise(vCloudW * 0.33) * 0.65 + vnoise(vCloudW * 1.1 + 3.0) * 0.35;
-  float puddle = smoothstep(0.6, 0.66, pn) * bareG * smoothstep(0.3, 0.85, uWet) * smoothstep(0.97, 0.995, vUpN);   // only on flat ground
-  outgoingLight = mix(outgoingLight, uSkyRef * 0.95, puddle * 0.8);`);
+  // puddles: rounded pools on flat bare ground, with a dark soaked rim, a view-dependent surface and rain rings
+  float pn = vnoise(vCloudW * 0.42) * 0.75 + vnoise(vCloudW * 1.3 + 3.0) * 0.25;
+  float area = bareG * smoothstep(0.97, 0.995, vUpN) * smoothstep(0.3, 0.85, uWet);
+  float puddle = smoothstep(0.69, 0.71, pn) * area;
+  float rim = (smoothstep(0.63, 0.69, pn) - smoothstep(0.69, 0.71, pn)) * area;
+  outgoingLight *= 1.0 - rim * 0.4;
+  float fres = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);   // looking down: dark water; along the ground: the sky
+  vec3 refl = mix(outgoingLight * 0.32, uSkyRef * 1.05, 0.2 + 0.8 * fres);
+  vec2 rc = vCloudW * 2.6, cid = floor(rc), cf = fract(rc) - 0.5, co = vec2(hash(cid + 1.7), hash(cid + 3.1)) - 0.5;
+  float rph = fract(uTime * 0.8 + hash(cid)), rd = length(cf - co * 0.5);
+  refl += uSkyRef * 0.5 * uRain * (1.0 - rph) * smoothstep(0.07, 0.0, abs(rd - rph * 0.4));
+  outgoingLight = mix(outgoingLight, refl, puddle * 0.92);`);
   };
   for (let tz = 0; tz < NZ - 1; tz += TILE) for (let tx = 0; tx < NX - 1; tx += TILE) {
     const w = Math.min(TILE, NX - 1 - tx), hg = Math.min(TILE, NZ - 1 - tz), vc = (w + 1) * (hg + 1);

@@ -97,7 +97,8 @@ The challenges are weather, gathering resources, and the distance between safe p
 - **Valley mist:** three's fog chunks are overridden so every fogged shader adds height mist that pools over the valley floor (floor ≈ 14 m south → 52 m north).
   Sources: mist weather (mist 0.88, fog far now 0.3 instead of 0.045), calm dawns 4:30–9:00, and lightly after rain. Coloured by the horizon and the low sun.
 - **Wet world:** `wetness` builds in rain (about 30 min) and dries over 1–2 h (faster in sun and wind). Toon surfaces and grass darken; puddles reflecting the sky on bare,
-  flat ground (paths, yards), using the map alpha (grass tallness) plus vertex normal y.
+  flat ground (paths, yards), using the map alpha (grass tallness) plus vertex normal y. Puddles are scattered pools (about 25% of a flat path; one solid sheet
+  read as a stream), with a dark soaked rim, a fresnel surface (dark looking down, sky at grazing angles) and small rain rings (about 40 cm cells) while it rains.
 - **Birds:** single songs from a random tree 10–55 m away, as a 5–12 s excerpt through an HRTF PannerNode (true 3D, the listener follows the camera),
   then 9–80 s of silence depending on time of day (birdActivity: dawn > morning > evening > midday) and tree density. Beds only for the dawn chorus (5:00–7:45) and a soft woodland murmur deep in groves.
 - The test baseline was re-recorded for the new look (2026-12-04).
@@ -121,7 +122,7 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
   follow path, pilgrim, cold, controller, interruption save/resume, recordings). Takes about 3 minutes. `?test` makes runs repeatable (seeded Math.random, fixed frame time).
   **Re-record the baseline whenever a change is meant to alter the look or the world.**
 - Old ad-hoc scripts: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
-  URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`.
+  URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`, `wet=0-1` (start wetness).
   `?debug` enables F (fly) and T (+1 hour). In preview/debug, `window._game` exposes state for logic tests (`/tmp/wwtest/logic.mjs`, `cold.mjs`).
 - Verified headless: all interactions, rest/save, mist after sleep, cold drain at night on the summit, rendering of every site.
 - **Not yet verified:** real-GPU frame rate, how mouse and movement feel, audio, and a full playthrough.

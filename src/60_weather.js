@@ -160,7 +160,7 @@ function updateWeather(dtGame, dtReal, snap = false) {
   const k = snap ? 1 : 1 - Math.exp(-dtGame / 35);
   for (const f of ['cover', 'rain', 'wind', 'fog', 'mist']) W[f] += (WEATHER[n][f] - W[f]) * k;
   // the ground gets wet in rain (about half an hour) and dries afterwards (an hour or two, faster in sun and wind)
-  if (snap) wetness = W.rain > 0.2 ? 0.9 : 0;
+  if (snap) wetness = params.has('wet') ? +params.get('wet') : W.rain > 0.2 ? 0.9 : 0;
   else wetness = clamp(wetness + dtGame / 60 * (W.rain > 0.15 ? 2.5 * W.rain : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
   if (W.rain > 0.8 && W.wind > 1.6) { nextFlash -= dtReal; if (nextFlash < 0) { flash = 1; nextFlash = 8 + Math.random() * 14; setTimeout(thunder, 900 + Math.random() * 2200); } }
   flash = Math.max(0, flash - dtReal * 3.5);
