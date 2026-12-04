@@ -45,7 +45,7 @@ function frame(now = performance.now()) {
     if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>${keyName('R')}</b>rest at ${siteHere().name}`;
     else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius) p = `<b>${keyName('R')}</b>rest at your camp`;
     else if (!interactNow && follow.on) p = `<span style="opacity:.7">following the path · move to take over</span>`;
-    if (running && canFollow() && !follow.on) hint('follow', TOUCH ? 'On the path you can let your feet follow it while you look around.' : 'On the path, press F to let your feet follow it while you look around.');
+    if (running && canFollow() && !follow.on) hint('follow', `On the path, ${ctl('follow')} to let your feet follow it while you look around.`);
     updateHud(p); updateTouchUI();
   }
   if (mapOpen && (frameN++ % 10 === 0)) drawMap();
@@ -54,6 +54,6 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;

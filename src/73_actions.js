@@ -4,10 +4,10 @@ const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.
 const interactables = [];
 for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
   act: () => { if (state.inv.berries >= TUNING.carry.berries) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), TUNING.carry.berries - state.inv.berries);
-    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', 'Press 1 to eat when you are hungry.'); } });
+    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } });
 WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
   act: () => { if (state.inv.wood >= TUNING.carry.wood) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
-    if (state.inv.wood === TUNING.camp.wood) hint('fire', TOUCH ? 'With three pieces of firewood you can make camp in the wild.' : 'With three pieces of firewood you can make camp in the wild (C).'); } }));
+    if (state.inv.wood === TUNING.camp.wood) hint('fire', `With three pieces of firewood you can make camp in the wild${ctl('camp')}.`); } }));
 WELLS.forEach(w => interactables.push({ x: w.x, z: w.z, r: 1.4, avail: () => true, label: 'drink from the well and fill your waterskin',
   act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('Cold, clear water. Your waterskin is full.'); } }));
 BASKETS.forEach(b => interactables.push({ x: b.x, z: b.z, r: 0.9, avail: () => b.day !== Math.floor(state.gameMin / 1440), label: 'take the bread left out for pilgrims',

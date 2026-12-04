@@ -74,7 +74,7 @@ function updateNeeds(dtGame, dtReal) {
   // gentle warnings
   const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
   for (const k of ['food', 'water', 'warmth']) {
-    if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? 'You are getting hungry. Press 1 to eat.' : 'Your throat is dry. Press 2 to drink from your waterskin, or find water.');
+    if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? `You are getting hungry. ${ctl('eat')}.` : `Your throat is dry. ${ctl('drink')}, or find water.`);
     if (n[k] < 45 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
     if (n[k] < 22 && !warned[k + 1]) { warned[k + 1] = true; toast(words[k][0]); } if (n[k] > 35) warned[k + 1] = false;
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
@@ -86,6 +86,6 @@ function updateNeeds(dtGame, dtReal) {
   if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.light.intensity = 0; fire.flames.forEach(f => f.visible = false); toast('The campfire has burned down to embers.'); }
   const hour = (state.gameMin % 1440) / 60;
   if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), 'Night is falling. It is best to spend it somewhere safe.');
-  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest (R).`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
+  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest${ctl('rest')}.`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
 }
 

@@ -5,6 +5,15 @@ const overlay = $('overlay'), card = $('card'), hud = $('hud'), promptEl = $('pr
 let toastQ = [], toastT = 0;
 function toast(msg) { if (!toastQ.includes(msg)) toastQ.push(msg); }
 function hint(id, msg) { if (state.seen[id]) return; state.seen[id] = true; toast(msg); }
+// How to do something, phrased for the controls in use: [keyboard, touch, controller]
+const CTL = {
+  eat: ['Press 1 to eat', 'Open your bag to eat', 'Press X to eat'],
+  drink: ['Press 2 to drink from your waterskin', 'Open your bag to drink from your waterskin', 'Press Y to drink from your waterskin'],
+  map: ['Press M to look at your map.', 'The ✦ button opens your map.', 'Press View to look at your map.'],
+  follow: ['press F', 'tap “follow the path”', 'press ▲ on the D-pad'],
+  rest: [' (R)', '', ' (RB)'], camp: [' (C)', '', ' (LB)'], cook: [' (E)', '', ' (A)'],
+};
+const ctl = a => CTL[a][pad.on ? 2 : TOUCH ? 1 : 0];
 function updateToast(dt) {
   toastT -= dt;
   if (toastT <= 0 && toastQ.length) { toastEl.textContent = toastQ.shift(); toastEl.style.opacity = 1; toastT = 6.5; }
@@ -50,7 +59,7 @@ function begin(fresh) {
   else if (fresh) {
     toast('Day 1. You leave Elsmere at first light.');
     toast('The Shrine of the Four Winds waits on the mountain far to the north.');
-    toast(TOUCH ? 'Follow the path. The ✦ button opens your map.' : 'Follow the path. Press M to look at your map.');
+    toast(`Follow the path. ${ctl('map')}`);
   } else toast(`You set out again from ${siteById[state.lastSite].name}.`);
 }
 document.addEventListener('pointerlockchange', () => {

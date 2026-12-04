@@ -58,6 +58,7 @@ if (mode !== 'logic') {
 if (mode !== 'baseline') {
   console.log('gameplay');
   const ev = (p, f, a) => p.evaluate(f, a);
+  const settle = (f, timeout = 60000) => p.waitForFunction(f, null, { timeout, polling: 250 }).catch(() => {});
   let p = await page(browser, U('preview&nohud&grass=4&q=low'), { width: 480, height: 270 }); await ready(p);
   let r = await ev(p, () => { const g = _game, b = g.berryBushes[0]; g.player.pos.set(b.x + 1.6, 0, b.z); const it = g.findInteract(); it.act(); return { lbl: it.label, berries: g.state.inv.berries }; });
   ok('gather berries', r.lbl === 'gather berries' && r.berries >= 4, JSON.stringify(r));
@@ -73,14 +74,14 @@ if (mode !== 'baseline') {
   ok('every discovery can be found', r.all && r.found === r.n && r.n === 13, JSON.stringify(r));
   ok('discovery rewards (loaf, firewood)', r.bread === 1 && r.wood === 2, JSON.stringify(r));
   await ev(p, () => { const g = _game; g.placeAtSite('oldtree'); g.state.gameMin = 20 * 60; g.rest(); });
-  await p.waitForTimeout(3500);
+  await settle(() => !_game.state.sleeping);
   r = await ev(p, () => { const g = _game; return { hour: (g.state.gameMin % 1440) / 60, last: g.state.lastSite, saved: !!localStorage.getItem('traveler.save.v1') }; });
   ok('rest at a safe place: sleep to 06:30 and save', r.hour >= 6.5 && r.hour < 6.6 && r.last === 'oldtree' && r.saved, JSON.stringify(r));
   // camp
   await ev(p, () => { const g = _game; localStorage.clear(); g.player.pos.set(60, 30, 900); g.state.inv.wood = 0; g.makeCamp(); });
   r = await ev(p, () => _game.camp.on); ok('no camp without firewood', r === false);
   await ev(p, () => { const g = _game; g.state.inv.wood = 4; g.state.inv.berries = 6; g.state.inv.bread = 1; g.state.needs.food = 40; g.state.gameMin = 19 * 60; g.makeCamp(); });
-  await p.waitForTimeout(2600);
+  await settle(() => _game.camp.on && !_game.state.sleeping);
   r = await ev(p, () => { const g = _game; return { on: g.camp.on, wood: g.state.inv.wood, min: g.state.gameMin }; });
   ok('make camp (3 wood, 30 minutes)', r.on && r.wood === 1 && r.min >= 19.5 * 60 && r.min < 19.6 * 60, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.player.pos.x = g.fire.x + 1.2; g.player.pos.z = g.fire.z; const it = g.findInteract(); const l = it && it.label; it && it.act(); return { l, food: g.state.needs.food, bread: g.state.inv.bread, berries: g.state.inv.berries }; });
@@ -88,11 +89,11 @@ if (mode !== 'baseline') {
   r = await ev(p, () => { const g = _game; g.player.pos.x = g.camp.x + 30; const it = g.findInteract(); return it && it.label; });
   ok('walking away offers to pack up', r === 'pack up your camp and travel on', r);
   await ev(p, () => { const g = _game; g.player.pos.x = g.camp.x + 2; g.findInteract(); g.rest(); });
-  await p.waitForTimeout(3500);
+  await settle(() => !_game.state.sleeping);
   r = await ev(p, () => { const g = _game; return { on: g.camp.on, hour: (g.state.gameMin % 1440) / 60, saved: !!localStorage.getItem('traveler.save.v1') }; });
   ok('sleep at camp: morning, camp packed, no save', !r.on && r.hour >= 6.5 && r.hour < 6.6 && !r.saved, JSON.stringify(r));
   await ev(p, () => { const g = _game; g.state.inv.wood = 3; g.makeCamp(); });
-  await p.waitForTimeout(2600);
+  await settle(() => _game.camp.on && !_game.state.sleeping);
   r = await ev(p, () => { const g = _game; const was = g.camp.on; g.player.pos.x = g.camp.x + 50; g.findInteract(); return { was, now: g.camp.on }; });
   ok('camp packs itself up far away', r.was && !r.now, JSON.stringify(r));
   r = await ev(p, () => { const g = _game, q = g.route[200]; g.player.pos.set(q[0], 40, q[1]); g.player.yaw = Math.PI; g.toggleFollow(); return { on: g.follow.on, dir: g.follow.dir }; });
@@ -116,7 +117,7 @@ if (mode !== 'baseline') {
   // cold at night on the exposed summit
   p = await page(browser, U('preview&nohud&grass=4&q=low&rate=120&t=23'), { width: 320, height: 180 }); await ready(p);
   await ev(p, () => { const g = _game, s = g.siteById.shrine; g.player.pos.set(s.x + 45, 300, s.z + 10); g.state.needs.warmth = 50; });
-  await p.waitForTimeout(9000);
+  await settle(() => _game.state.needs.warmth < 40, 90000);
   r = await ev(p, () => _game.state.needs.warmth);
   ok('warmth drains at night on the summit', r < 40, `warmth ${r.toFixed(1)}`);
   await p.close();
@@ -142,9 +143,10 @@ if (mode !== 'baseline') {
   ok('right stick turns the view', r > 2, r.toFixed(2));
   // interruption save → resume
   await ev(p, () => { const g = _game; g.player.pos.set(150, 30, 900); g.player.yaw = 1.2; g.state.inv.wood = 3; g.state.inv.berries = 5; g.makeCamp(); });
-  await p.waitForTimeout(2600);
+  await settle(() => _game.camp.on && !_game.state.sleeping);
   await ev(p, () => window.dispatchEvent(new Event('pagehide')));
   r = await ev(p, () => !!localStorage.getItem('traveler.suspend.v1')); ok('closing the app writes the interruption save', r);
+  await settle(() => _game.samples.length >= 15, 90000);
   r = await ev(p, () => _game.samples.length); ok('all 15 recordings load', r === 15, `${r} loaded`);
   ok('no errors (controller, sound)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
   await p.goto(U('debug&q=low&grass=4')); await p.waitForSelector('#b-cont', { timeout: 240000 });

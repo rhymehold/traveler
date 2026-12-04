@@ -34,7 +34,7 @@ function makeCamp() {
     state.inv.wood -= TUNING.camp.wood; state.gameMin += TUNING.camp.setupMinutes;
     placeCamp(fx, fz, player.yaw, state.gameMin + TUNING.camp.fireHours * 60); sfx('fire');
     toast(W.rain > 0.5 ? 'The fire struggles in the rain, but it catches. Your tent is up.' : 'The fire crackles and your tent is up.');
-    hint('camp', TOUCH ? 'Cook a meal at the fire, then rest. A camp keeps you warm, but only safe places remember your journey.' : 'Cook a meal at the fire (E), then rest (R). A camp keeps you warm, but only safe places remember your journey.');
+    hint('camp', `Cook a meal at the fire${ctl('cook')}, then rest${ctl('rest')}. A camp keeps you warm, but only safe places remember your journey.`);
   });
 }
 function placeCamp(fx, fz, ang, until) {

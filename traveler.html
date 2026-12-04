@@ -1482,6 +1482,15 @@ const overlay = $('overlay'), card = $('card'), hud = $('hud'), promptEl = $('pr
 let toastQ = [], toastT = 0;
 function toast(msg) { if (!toastQ.includes(msg)) toastQ.push(msg); }
 function hint(id, msg) { if (state.seen[id]) return; state.seen[id] = true; toast(msg); }
+// How to do something, phrased for the controls in use: [keyboard, touch, controller]
+const CTL = {
+  eat: ['Press 1 to eat', 'Open your bag to eat', 'Press X to eat'],
+  drink: ['Press 2 to drink from your waterskin', 'Open your bag to drink from your waterskin', 'Press Y to drink from your waterskin'],
+  map: ['Press M to look at your map.', 'The ✦ button opens your map.', 'Press View to look at your map.'],
+  follow: ['press F', 'tap “follow the path”', 'press ▲ on the D-pad'],
+  rest: [' (R)', '', ' (RB)'], camp: [' (C)', '', ' (LB)'], cook: [' (E)', '', ' (A)'],
+};
+const ctl = a => CTL[a][pad.on ? 2 : TOUCH ? 1 : 0];
 function updateToast(dt) {
   toastT -= dt;
   if (toastT <= 0 && toastQ.length) { toastEl.textContent = toastQ.shift(); toastEl.style.opacity = 1; toastT = 6.5; }
@@ -1527,7 +1536,7 @@ function begin(fresh) {
   else if (fresh) {
     toast('Day 1. You leave Elsmere at first light.');
     toast('The Shrine of the Four Winds waits on the mountain far to the north.');
-    toast(TOUCH ? 'Follow the path. The ✦ button opens your map.' : 'Follow the path. Press M to look at your map.');
+    toast(`Follow the path. ${ctl('map')}`);
   } else toast(`You set out again from ${siteById[state.lastSite].name}.`);
 }
 document.addEventListener('pointerlockchange', () => {
@@ -1624,10 +1633,10 @@ const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.
 const interactables = [];
 for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
   act: () => { if (state.inv.berries >= TUNING.carry.berries) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), TUNING.carry.berries - state.inv.berries);
-    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', 'Press 1 to eat when you are hungry.'); } });
+    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } });
 WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
   act: () => { if (state.inv.wood >= TUNING.carry.wood) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
-    if (state.inv.wood === TUNING.camp.wood) hint('fire', TOUCH ? 'With three pieces of firewood you can make camp in the wild.' : 'With three pieces of firewood you can make camp in the wild (C).'); } }));
+    if (state.inv.wood === TUNING.camp.wood) hint('fire', `With three pieces of firewood you can make camp in the wild${ctl('camp')}.`); } }));
 WELLS.forEach(w => interactables.push({ x: w.x, z: w.z, r: 1.4, avail: () => true, label: 'drink from the well and fill your waterskin',
   act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('Cold, clear water. Your waterskin is full.'); } }));
 BASKETS.forEach(b => interactables.push({ x: b.x, z: b.z, r: 0.9, avail: () => b.day !== Math.floor(state.gameMin / 1440), label: 'take the bread left out for pilgrims',
@@ -1796,7 +1805,7 @@ function updateNeeds(dtGame, dtReal) {
   // gentle warnings
   const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
   for (const k of ['food', 'water', 'warmth']) {
-    if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? 'You are getting hungry. Press 1 to eat.' : 'Your throat is dry. Press 2 to drink from your waterskin, or find water.');
+    if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? `You are getting hungry. ${ctl('eat')}.` : `Your throat is dry. ${ctl('drink')}, or find water.`);
     if (n[k] < 45 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
     if (n[k] < 22 && !warned[k + 1]) { warned[k + 1] = true; toast(words[k][0]); } if (n[k] > 35) warned[k + 1] = false;
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
@@ -1808,7 +1817,7 @@ function updateNeeds(dtGame, dtReal) {
   if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.light.intensity = 0; fire.flames.forEach(f => f.visible = false); toast('The campfire has burned down to embers.'); }
   const hour = (state.gameMin % 1440) / 60;
   if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), 'Night is falling. It is best to spend it somewhere safe.');
-  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest (R).`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
+  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest${ctl('rest')}.`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
 }
 
 
@@ -2416,7 +2425,7 @@ function makeCamp() {
     state.inv.wood -= TUNING.camp.wood; state.gameMin += TUNING.camp.setupMinutes;
     placeCamp(fx, fz, player.yaw, state.gameMin + TUNING.camp.fireHours * 60); sfx('fire');
     toast(W.rain > 0.5 ? 'The fire struggles in the rain, but it catches. Your tent is up.' : 'The fire crackles and your tent is up.');
-    hint('camp', TOUCH ? 'Cook a meal at the fire, then rest. A camp keeps you warm, but only safe places remember your journey.' : 'Cook a meal at the fire (E), then rest (R). A camp keeps you warm, but only safe places remember your journey.');
+    hint('camp', `Cook a meal at the fire${ctl('cook')}, then rest${ctl('rest')}. A camp keeps you warm, but only safe places remember your journey.`);
   });
 }
 function placeCamp(fx, fz, ang, until) {
@@ -2659,7 +2668,7 @@ function frame(now = performance.now()) {
     if (!interactNow && siteHere() && siteHere().kind !== 'goal') p = `<b>${keyName('R')}</b>rest at ${siteHere().name}`;
     else if (!interactNow && camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < TUNING.camp.restRadius) p = `<b>${keyName('R')}</b>rest at your camp`;
     else if (!interactNow && follow.on) p = `<span style="opacity:.7">following the path · move to take over</span>`;
-    if (running && canFollow() && !follow.on) hint('follow', TOUCH ? 'On the path you can let your feet follow it while you look around.' : 'On the path, press F to let your feet follow it while you look around.');
+    if (running && canFollow() && !follow.on) hint('follow', `On the path, ${ctl('follow')} to let your feet follow it while you look around.`);
     updateHud(p); updateTouchUI();
   }
   if (mapOpen && (frameN++ % 10 === 0)) drawMap();
@@ -2668,7 +2677,7 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;
 </script>
