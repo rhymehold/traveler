@@ -125,14 +125,98 @@ Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, n
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target);
 
+// Close-up ground detail, painted in world space from the baked material weights (R rock · G snow · B path · A yard).
+// Broad shapes (rock plates, drifts, damp patches) stay at any distance; fine grain, pebbles and glints fade out by ~60 m.
+const GROUND_GLSL = /* glsl */`
+vec2 vRel;                                // offset from the nearest cell point (set by vor)
+vec3 vor(vec2 p) {                        // nearest and second-nearest cell distance, and the nearest cell's id
+  vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0, id = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(x, y), o = vec2(hash(i + g), hash(i + g + 19.7)), r = f - g - o;
+    float d = length(r);
+    if (d < d1) { d2 = d1; d1 = d; id = hash(i + g + 7.3); vRel = r; } else if (d < d2) d2 = d;
+  }
+  return vec3(d1, d2, id);
+}
+float gSparkle = 0.0;
+vec3 groundDetail(vec3 col, vec4 m, vec3 wp, vec3 wn, vec3 viewDir, float fade) {
+  vec2 p = wp.xz;
+  // trodden earth (paths, yards): dusty and damp patches, grain, pebbles with a little shadow
+  float earth = max(m.b, m.a) * (1.0 - m.g);
+  if (earth > 0.02) {
+    float pn = vnoise(p * 0.33 + 5.0);
+    vec3 e = col * (1.0 + step(0.64, pn) * 0.09 - step(pn, 0.34) * 0.1);
+    float mn = vnoise(p * 1.3 + 2.0) * 0.7 + vnoise(p * 4.0) * 0.3;                   // crisp mid-size scuffs
+    e *= 1.0 + (step(0.62, mn) * 0.07 - step(mn, 0.36) * 0.06) * (0.4 + 0.6 * fade);
+    e *= 1.0 + (vnoise(p * 9.0) - 0.5) * 0.16 * fade;
+    vec2 gp = mat2(0.8, -0.6, 0.6, 0.8) * p * 16.0;                                // grit (rotated so no grid shows)
+    float gh = vnoise(gp) * 0.6 + vnoise(gp * 2.3 + 1.0) * 0.4;
+    e *= 1.0 + (smoothstep(0.7, 0.74, gh) * 0.14 - smoothstep(0.3, 0.26, gh) * 0.12) * fade;
+    if (fade > 0.0) {                     // pebbles: irregular, lit on the sun side, casting a small shadow away from it
+      vec2 pq = p * 3.0 + (vec2(vnoise(p * 7.0), vnoise(p * 7.0 + 4.0)) - 0.5) * 0.35;
+      vec3 v = vor(pq);
+      vec2 rel = vRel, sd = normalize(uSunDir.xz + vec2(1e-4)) * (0.35 + 0.65 * (1.0 - clamp(uSunDir.y, 0.0, 1.0)));
+      float r = 0.06 + 0.12 * fract(v.z * 7.0) * fract(v.z * 7.0), has = step(0.4, v.z) * fade;
+      rel *= vec2(1.0, 0.75 + 0.5 * fract(v.z * 3.0));
+      float peb = smoothstep(r, r - 0.025, length(rel)) * has;
+      float shade = smoothstep(r, r - 0.02, length(rel + sd * 0.05)) * has * (1.0 - peb);
+      e *= 1.0 - shade * 0.45;
+      float lit = clamp(dot(rel / r, sd) * 0.5 + 0.5, 0.0, 1.0);
+      vec3 stone = col * vec3(0.97, 1.0, 1.05) * (0.92 + 0.25 * fract(v.z * 13.0)) * (0.88 + 0.28 * lit);
+      e = mix(e, stone, peb * 0.9);
+    }
+    // yards: worn tufts of grass between the trodden earth
+    vec3 t = vor(p * 0.8 + 3.0);
+    float tuft = smoothstep(0.42, 0.3, t.x + vnoise(p * 4.0) * 0.12) * step(0.62, t.z) * m.a * (1.0 - m.b);
+    e = mix(e, col * vec3(0.72, 0.95, 0.6), tuft * 0.8);
+    col = mix(col, e, earth);
+  }
+  // rock: chiselled plates with dark seams, faint strata and lichen; steep faces are painted on the face, not from above
+  if (m.r > 0.02) {
+    bool flat_ = abs(wn.y) > 0.8;
+    vec2 q = flat_ ? p : vec2(abs(wn.x) > abs(wn.z) ? wp.z : wp.x, wp.y);
+    vec3 v = vor(flat_ ? q * 0.16 : q * vec2(0.07, 0.24) + vec2(0.0, vnoise(q * 0.08) * 1.5));   // faces split into long, layered slabs
+    float e = v.y - v.x, fw = fwidth(e);
+    float seam = (1.0 - smoothstep(0.018, 0.018 + fw * 1.5, e)) * (1.0 - smoothstep(0.08, 0.2, fw));
+    seam *= smoothstep(0.42, 0.58, vnoise(q * 0.3 + 7.0));                                     // seams come and go
+    float strata = step(0.55, fract(wp.y * 0.3 + vnoise(p * 0.04) * 2.5)) * 0.07;
+    float facet = 0.84 + 0.3 * v.z + dot(normalize(vRel + 1e-4), normalize(uSunDir.xz + 1e-4)) * 0.06;   // plates catch the light differently
+    vec3 rc = col * (facet - strata) * (1.0 - seam * 0.3);
+    rc *= 1.0 + (vnoise(q * 3.0) - 0.5) * 0.16 * fade;
+    float lichen = smoothstep(0.8, 0.83, vnoise(q * 3.5 + v.z * 9.0)) * step(0.55, vnoise(q * 0.4 + 2.0)) * smoothstep(0.3, 0.7, wn.y) * fade;
+    rc = mix(rc, rc * vec3(1.08, 1.06, 0.7), lichen * 0.6);
+    col = mix(col, rc, m.r);
+  }
+  // snow: wind ripples across the wind, broad drifts, and the odd glint of sun
+  col = mix(col, col * (0.93 + 0.09 * vnoise(p * 3.0)), m.g * m.b);   // trodden snow on the path: packed and uneven
+  float sn = m.g * (1.0 - m.b);
+  if (sn > 0.02) {
+    vec2 wd = normalize(uWind + vec2(1e-4)), pp = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
+    float ph = pp.x * 3.2 + vnoise(pp * vec2(0.4, 0.2)) * 9.0, fw = fwidth(ph);
+    float rip = smoothstep(0.2, 0.75, sin(ph)) * (1.0 - smoothstep(0.6, 1.6, fw)) * smoothstep(0.25, 0.5, vnoise(p * 0.3 + 9.0));
+    float ph2 = pp.x * 0.9 + vnoise(pp * vec2(0.12, 0.06)) * 6.0;
+    rip = max(rip, smoothstep(0.5, 0.95, sin(ph2)) * 0.7);
+    vec3 sc = col * (0.95 + 0.07 * step(0.5, vnoise(p * 0.1))) * (1.0 + (vnoise(p * 6.0) - 0.5) * 0.06 * fade);
+    sc = mix(sc, sc * vec3(0.8, 0.87, 1.0), rip * 0.6);
+    col = mix(col, sc, sn);
+    vec2 gc = floor(p * 6.0); float g = hash(gc + floor(dot(viewDir, vec3(13.0, 7.0, 11.0))));
+    gSparkle = step(0.994, g) * sn * fade;
+  }
+  return col;
+}
+`;
+
 /* ============================ terrain (tiles share the baked textures) ============================ */
 {
   const TILE = 80, mat = new THREE.MeshToonMaterial({ map: colorTex, gradientMap: gradTex });
   mat.onBeforeCompile = sh => {   // puddles: on bare ground (paths, yards; grass tallness is in the map's alpha) reflect the sky after rain
-    patchToon(sh); sh.uniforms.uSkyRef = waterU.uSkyRef; sh.uniforms.uRain = U.uRain;
-    sh.vertexShader = 'varying float vUpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vUpN = normal.y;');   // the terrain mesh is in world space
-    sh.fragmentShader = 'uniform vec3 uSkyRef; uniform float uRain;\nvarying float vUpN;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\n  float bareG = 1.0 - smoothstep(0.06, 0.3, diffuseColor.a); diffuseColor.a = 1.0;')
+    patchToon(sh); sh.uniforms.uSkyRef = waterU.uSkyRef; sh.uniforms.uRain = U.uRain; sh.uniforms.uMatTex = { value: matTex }; sh.uniforms.uSunDir = U.uSunDir;
+    sh.vertexShader = 'varying float vUpN; varying vec3 vWPos, vWN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vUpN = normal.y; vWPos = position; vWN = normal;');   // the terrain mesh is in world space
+    sh.fragmentShader = 'uniform vec3 uSkyRef, uSunDir; uniform float uRain; uniform sampler2D uMatTex;\nvarying float vUpN; varying vec3 vWPos, vWN;\n' + sh.fragmentShader
+      .replace('void main() {', GROUND_GLSL + 'void main() {')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  float bareG = 1.0 - smoothstep(0.06, 0.3, diffuseColor.a); diffuseColor.a = 1.0;
+  diffuseColor.rgb = groundDetail(diffuseColor.rgb, texture2D(uMatTex, vMapUv), vWPos, normalize(vWN), normalize(vWPos - cameraPosition), 1.0 - smoothstep(22.0, 60.0, length(vViewPosition)));`)
       .replace('outgoingLight *= mix(1.0, 0.8, uWet);', `outgoingLight *= mix(1.0, 0.8, uWet);
   // puddles: rounded pools on flat bare ground, with a dark soaked rim, a view-dependent surface and rain rings
   float pn = vnoise(vCloudW * 0.42) * 0.75 + vnoise(vCloudW * 1.3 + 3.0) * 0.25;
@@ -145,7 +229,8 @@ scene.add(sun, sun.target);
   vec2 rc = vCloudW * 2.6, cid = floor(rc), cf = fract(rc) - 0.5, co = vec2(hash(cid + 1.7), hash(cid + 3.1)) - 0.5;
   float rph = fract(uTime * 0.8 + hash(cid)), rd = length(cf - co * 0.5);
   refl += uSkyRef * 0.5 * uRain * (1.0 - rph) * smoothstep(0.07, 0.0, abs(rd - rph * 0.4));
-  outgoingLight = mix(outgoingLight, refl, puddle * 0.92);`);
+  outgoingLight = mix(outgoingLight, refl, puddle * 0.92);
+  outgoingLight += gSparkle * (1.0 - uWet) * uSkyRef * 1.6;`);
   };
   for (let tz = 0; tz < NZ - 1; tz += TILE) for (let tx = 0; tx < NX - 1; tx += TILE) {
     const w = Math.min(TILE, NX - 1 - tx), hg = Math.min(TILE, NZ - 1 - tz), vc = (w + 1) * (hg + 1);

@@ -59,6 +59,8 @@ splatAO(OLD.x, OLD.z, 20, 0.45); splatAO(HOLLOW.x, HOLLOW.z, 10, 0.5);
 
 const NRM = new Float32Array(NX * NZ * 3);
 const colorData = new Uint8Array(NX * NZ * 4), normalData = new Uint8Array(NX * NZ * 4);
+// what the ground is made of, for close-up detail in the terrain shader: R rock · G snow · B trodden path · A village yard
+const matData = new Uint8Array(NX * NZ * 4);
 const villages = SITES.filter(s => s.kind === 'village');
 for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
   const i = iz * NX + ix, x = X0 + ix * CELL, z = Z0 + iz * CELL, h = H[i];
@@ -78,23 +80,27 @@ for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
   c = mix3(c, P.dry, smooth(110, 170, h) * 0.6); tall *= 1 - smooth(140, 200, h) * 0.6;
   const rk = clamp(smooth(0.8, 1.2, slope + n2 * 0.1) + smooth(190, 220, h + n2 * 12) * 0.8, 0, 1);
   c = mix3(c, mix3(P.rock, P.rockD, clamp(n2 + 0.5, 0, 1)), rk); tall *= 1 - rk;
+  let mR = rk, mG = 0, mB = 0, mA = 0;
   const sn = smooth(222, 236, h + n2 * 10) * (1 - smooth(0.95, 1.4, slope));
-  c = mix3(c, P.snow, sn); tall *= 1 - sn;
-  for (const v of villages) { const yd = dist2(x, z, v.x, v.z) / v.flat; if (yd < 0.85) { const y = 1 - smooth(0.4, 0.85, yd); c = mix3(c, P.yard, y * 0.55); tall *= 1 - y * 0.8; } }
-  for (const ft of FOOT) { const d = dist2(x, z, ft.x, ft.z); if (d < ft.r + 2) { const k = smooth(ft.r + 2, ft.r, d); c = mix3(c, P.dirt, k * 0.7); tall *= 1 - k; } }
+  c = mix3(c, P.snow, sn); tall *= 1 - sn; mG = sn; mR *= 1 - sn;
+  for (const v of villages) { const yd = dist2(x, z, v.x, v.z) / v.flat; if (yd < 0.85) { const y = 1 - smooth(0.4, 0.85, yd); c = mix3(c, P.yard, y * 0.55); tall *= 1 - y * 0.8; mA = Math.max(mA, y); } }
+  for (const ft of FOOT) { const d = dist2(x, z, ft.x, ft.z); if (d < ft.r + 2) { const k = smooth(ft.r + 2, ft.r, d); c = mix3(c, P.dirt, k * 0.7); tall *= 1 - k; mB = Math.max(mB, k * 0.8); } }
   for (const p of PONDS) {
     const d = dist2(x, z, p.x, p.z) / p.r; if (d > 1.5) continue;
-    const shore = smooth(1.45, 1.0, d + n2 * 0.08); c = mix3(c, d < 0.98 ? P.wet : P.sand, shore * 0.85); tall *= 1 - shore;
+    const shore = smooth(1.45, 1.0, d + n2 * 0.08); c = mix3(c, d < 0.98 ? P.wet : P.sand, shore * 0.85); tall *= 1 - shore; mB *= 1 - shore; mA *= 1 - shore;
   }
-  if (Math.abs(x - HOLLOW.x) < 20 && Math.abs(z - HOLLOW.z) < 20) { const k = smooth(12, 6, dist2(x, z, HOLLOW.x, HOLLOW.z)); c = mix3(c, P.rockD, k * 0.5); tall *= 1 - k; }
+  if (Math.abs(x - HOLLOW.x) < 20 && Math.abs(z - HOLLOW.z) < 20) { const k = smooth(12, 6, dist2(x, z, HOLLOW.x, HOLLOW.z)); c = mix3(c, P.rockD, k * 0.5); tall *= 1 - k; mR = Math.max(mR, k * 0.6); }
   const pd = pathDist(x, z);
-  if (pd < 3) { const pw = 1 - smooth(0.9, 2.0, pd + n2 * 0.6); c = mix3(c, sn > 0.5 ? P.snowPath : P.dirt, pw * 0.85); tall *= 1 - pw * 0.95; }
+  if (pd < 3) { const pw = 1 - smooth(0.9, 2.0, pd + n2 * 0.6); c = mix3(c, sn > 0.5 ? P.snowPath : P.dirt, pw * 0.85); tall *= 1 - pw * 0.95; mB = Math.max(mB, pw); mR *= 1 - pw; }
   const mott = 0.95 + 0.1 * (noise(x * 0.35, z * 0.35) * 0.5 + 0.5), ao = 1 - AO[i];
+  matData.set([mR * 255, mG * 255, mB * 255, mA * 255], i * 4);
   colorData.set([clamp(c[0] * mott * ao, 0, 1) * 255, clamp(c[1] * mott * ao, 0, 1) * 255, clamp(c[2] * mott * ao, 0, 1) * 255, clamp(tall, 0, 1) * 255], i * 4);
 }
 const heightTex = new THREE.DataTexture(H, NX, NZ, THREE.RedFormat, THREE.FloatType); heightTex.needsUpdate = true;
 const colorTex = new THREE.DataTexture(colorData, NX, NZ, THREE.RGBAFormat);
 Object.assign(colorTex, { colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
+const matTex = new THREE.DataTexture(matData, NX, NZ, THREE.RGBAFormat);
+Object.assign(matTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
 const normalTex = new THREE.DataTexture(normalData, NX, NZ, THREE.RGBAFormat);
 Object.assign(normalTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true });
 const ramp = x => 0.32 + 0.68 * smooth(0.47, 0.60, x);

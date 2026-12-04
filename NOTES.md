@@ -99,6 +99,11 @@ The challenges are weather, gathering resources, and the distance between safe p
 - **Wet world:** `wetness` builds in rain (about 30 min) and dries over 1–2 h (faster in sun and wind). Toon surfaces and grass darken; puddles reflecting the sky on bare,
   flat ground (paths, yards), using the map alpha (grass tallness) plus vertex normal y. Puddles are scattered pools (about 25% of a flat path; one solid sheet
   read as a stream), with a dark soaked rim, a fresnel surface (dark looking down, sky at grazing angles) and small rain rings (about 40 cm cells) while it rains.
+- **Ground detail:** a second baked texture `matTex` records what the ground is (R rock · G snow · B trodden path · A village yard). `GROUND_GLSL`
+  in 30_render.js paints world-space detail from it: earth gets dusty/damp patches, scuffs, grit and irregular pebbles lit on the sun side with a
+  small shadow; yards get worn grass tufts; rock gets Voronoi plates (layered slabs on steep faces, projected on the face), broken seams, strata
+  and lichen; snow gets wind ripples across the wind, drifts and rare glints; snow paths are packed and uneven. Fine detail fades out by ~60 m.
+  Avoid square-grid hashes (they show as a checkerboard) and big lichen blobs (leopard spots).
 - **Birds:** single songs from a random tree 10–55 m away, as a 5–12 s excerpt through an HRTF PannerNode (true 3D, the listener follows the camera),
   then 9–80 s of silence depending on time of day (birdActivity: dawn > morning > evening > midday) and tree density. Beds only for the dawn chorus (5:00–7:45) and a soft woodland murmur deep in groves.
 - The test baseline was re-recorded for the new look (2026-12-04).
