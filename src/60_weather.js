@@ -87,6 +87,33 @@ const rainU = { uRainVis: { value: 0 }, uRainCol: { value: new THREE.Color() } }
     fragmentShader: `uniform vec3 uRainCol; varying float vA; void main(){ if (vA < 0.01) discard; gl_FragColor = vec4(uRainCol, vA * 0.5); }` });
   const rain = new THREE.LineSegments(g, m); rain.frustumCulled = false; scene.add(rain);
 }
+// Above the snow line the same weather falls as snow: slow, drifting flakes (seeded by hash so the world's rand() sequence is untouched).
+const SNOW_N = 3500, SNOW_R = 20, snowU = { uSnowVis: { value: 0 } };
+let snowF = 0, snowSaid = false;          // 0 = rain, 1 = snow (from the player's altitude)
+{
+  const g = new THREE.BufferGeometry(), a = new Float32Array(SNOW_N * 4);
+  for (let i = 0; i < SNOW_N; i++) a.set([(hash1(i * 1.37) * 2 - 1) * SNOW_R, (hash1(i * 2.91 + 5) * 2 - 1) * SNOW_R, hash1(i * 0.73 + 9), hash1(i * 4.13 + 2)], i * 4);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SNOW_N * 3), 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(a, 4));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, ...rainU, ...snowU, ...moteU },
+    vertexShader: GLSL + /* glsl */`
+      uniform float uTime, uSnowVis, uWindStr, uPx; uniform vec2 uWind; attribute vec4 aSeed; varying float vA;
+      void main() {
+        float speed = 0.9 + aSeed.w * 0.8, t = uTime * speed;
+        float fall = mod(aSeed.z * 16.0 - t, 16.0);
+        vec2 drift = normalize(uWind) * uWindStr * (16.0 - fall) * 0.9
+                   + vec2(sin(uTime * 0.9 + aSeed.w * 40.0), cos(uTime * 0.7 + aSeed.z * 30.0)) * 0.35;
+        vec2 world = cameraPosition.xz + mod(aSeed.xy + drift - cameraPosition.xz + ${SNOW_R.toFixed(1)}, ${(2 * SNOW_R).toFixed(1)}) - ${SNOW_R.toFixed(1)};
+        vec3 p = vec3(world.x, cameraPosition.y - 6.0 + fall, world.y);
+        vA = uSnowVis * step(fract(aSeed.z * 7.13), 0.25 + 0.75 * uSnowVis) * (1.0 - smoothstep(${(SNOW_R * 0.55).toFixed(1)}, ${SNOW_R.toFixed(1)}, length(world - cameraPosition.xz)));
+        if (p.y < hAt(world)) vA = 0.0;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = max((0.05 + 0.04 * aSeed.w) * uPx / -mv.z, 1.2);
+      }`,
+    fragmentShader: `uniform vec3 uRainCol; varying float vA;
+      void main(){ float a = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)) * vA; if (a < 0.01) discard; gl_FragColor = vec4(mix(uRainCol, vec3(1.0), 0.6), a * 0.9); }` });
+  const snow = new THREE.Points(g, m); snow.frustumCulled = false; scene.add(snow);
+}
 
 /* ============================ post-processing ============================ */
 const composer = new EffectComposer(renderer);
@@ -136,6 +163,8 @@ const WEATHER_MSG = {
   clear: 'The clouds part. The valley opens up around you.',
   cloudy: 'Clouds drift in over the ridge, and the wind freshens.',
   rain: 'The first drops of rain. It will be cold out in the open.',
+  snow: 'Snow begins to fall, soft and silent. It will be cold out in the open.',
+  blizzard: 'The wind rises and the snow thickens. Find shelter.',
   storm: 'The wind is rising hard. A storm is coming — find shelter.',
   mist: 'A soft mist has settled over the valley.',
 };
@@ -156,12 +185,12 @@ const sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
 let flash = 0, nextFlash = 5, sunElev = 0, nightF = 0;
 function updateWeather(dtGame, dtReal, snap = false) {
   const n = weatherAt(state.gameMin);
-  if (n !== wName) { wName = n; if (!snap) toast(WEATHER_MSG[n]); }
+  if (n !== wName) { wName = n; if (!snap) toast(WEATHER_MSG[snowF > 0.5 ? { rain: 'snow', storm: 'blizzard' }[n] || n : n]); }
   const k = snap ? 1 : 1 - Math.exp(-dtGame / 35);
   for (const f of ['cover', 'rain', 'wind', 'fog', 'mist']) W[f] += (WEATHER[n][f] - W[f]) * k;
   // the ground gets wet in rain (about half an hour) and dries afterwards (an hour or two, faster in sun and wind)
   if (snap) wetness = params.has('wet') ? +params.get('wet') : W.rain > 0.2 ? 0.9 : 0;
-  else wetness = clamp(wetness + dtGame / 60 * (W.rain > 0.15 ? 2.5 * W.rain : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
+  else wetness = clamp(wetness + dtGame / 60 * (W.rain * (1 - snowF) > 0.15 ? 2.5 * W.rain * (1 - snowF) : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
   if (W.rain > 0.8 && W.wind > 1.6) { nextFlash -= dtReal; if (nextFlash < 0) { flash = 1; nextFlash = 8 + Math.random() * 14; setTimeout(thunder, 900 + Math.random() * 2200); } }
   flash = Math.max(0, flash - dtReal * 3.5);
 }
@@ -215,6 +244,6 @@ function updateSky() {
 function timeLabel() {
   const m = state.gameMin % 1440, hrs = m / 60, hh = Math.floor(hrs), mm = Math.floor(m % 60);
   const name = hrs < 5 ? 'night' : hrs < 7 ? 'dawn' : hrs < 11 ? 'morning' : hrs < 14 ? 'midday' : hrs < 16.5 ? 'afternoon' : hrs < 18.3 ? 'evening' : hrs < 19.5 ? 'dusk' : 'night';
-  const wx = { clear: 'clear skies', cloudy: 'clouded', rain: 'rain', storm: 'storm', mist: 'mist' }[wName];
+  const wx = { clear: 'clear skies', cloudy: 'clouded', rain: snowF > 0.5 ? 'snow' : 'rain', storm: snowF > 0.5 ? 'blizzard' : 'storm', mist: 'mist' }[wName];
   return `Day ${Math.floor(state.gameMin / 1440) + 1} · ${name} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${wx}`;
 }

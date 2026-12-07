@@ -53,7 +53,7 @@ function updateAudio() {
   audio.master.gain.setTargetAtTime(audio.muted ? 0 : 1, t, 0.3);
   audio.wind.g.gain.setTargetAtTime((0.03 + W.wind * (0.04 + gust * 0.05) + alt * 0.08) * (sheltered ? 0.5 : 1), t, 0.5);
   audio.wind.f.frequency.setTargetAtTime(300 + W.wind * 250 + gust * 300 + alt * 300, t, 0.6);
-  audio.rain.g.gain.setTargetAtTime(W.rain * 0.06 * (s && s.id === 'hollow' ? 0.4 : 1), t, 0.5);
+  audio.rain.g.gain.setTargetAtTime(W.rain * (1 - 0.9 * snowF) * 0.06 * (s && s.id === 'hollow' ? 0.4 : 1), t, 0.5);
   if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < 10 && Math.random() < 0.08) burst(3000 + Math.random() * 3000, 'highpass', 0.03, 0.03, 1);
 }
 

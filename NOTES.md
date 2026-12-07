@@ -104,6 +104,10 @@ The challenges are weather, gathering resources, and the distance between safe p
   small shadow; yards get worn grass tufts; rock gets Voronoi plates (layered slabs on steep faces, projected on the face), broken seams, strata
   and lichen; snow gets wind ripples across the wind, drifts and rare glints; snow paths are packed and uneven. Fine detail fades out by ~60 m.
   Avoid square-grid hashes (they show as a checkerboard) and big lichen blobs (leopard spots).
+- **Snow line:** `snowF = smooth(160, 195, player y)` (Brindlemoor is at 42 m, the shrine at 259 m). Above it the same rain/storm weather falls as
+  slow drifting snowflakes (a Points mesh seeded by `hash1`, so the world's `rand()` sequence is untouched), in between it is sleet. Snow is
+  nearly silent, doesn't wet the ground, brings no rainbow, and the text says snow/blizzard. A toast marks crossing the line while it falls.
+  Warmth is unchanged (snow counts as cold as rain).
 - **Birds:** single songs from a random tree 10–55 m away, as a 5–12 s excerpt through an HRTF PannerNode (true 3D, the listener follows the camera),
   then 9–80 s of silence depending on time of day (birdActivity: dawn > morning > evening > midday) and tree density. Beds only for the dawn chorus (5:00–7:45) and a soft woodland murmur deep in groves.
 - The test baseline was re-recorded for the new look (2026-12-04).

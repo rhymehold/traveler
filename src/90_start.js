@@ -28,7 +28,11 @@ function frame(now = performance.now()) {
   updateSky(); updatePaintSky(dt);
   if (running) updateNeeds(dtGame, dt);
   U.uPlayer.value.copy(player.pos);
-  rainU.uRainVis.value = W.rain * (siteHere()?.id === 'hollow' ? 0.15 : 1);
+  // rain turns to snow on the upper mountain (sleet in between); say so once when you climb into it while it falls
+  snowF = smooth(160, 195, player.pos.y);
+  const shelterK = siteHere()?.id === 'hollow' ? 0.15 : 1;
+  rainU.uRainVis.value = W.rain * (1 - snowF) * shelterK; snowU.uSnowVis.value = W.rain * snowF * shelterK;
+  if (W.rain > 0.3 && running) { if (!snowSaid && snowF > 0.6) { snowSaid = true; toast('The rain turns to snow.'); } else if (snowSaid && snowF < 0.3) { snowSaid = false; toast('The snow turns back to rain.'); } }
   sky.position.copy(camera.position); stars.position.copy(camera.position);
   if ((chunkT -= dt) <= 0) { chunkT = 0.3; updateChunks(); }
   if ((respawnT -= dt) <= 0) { respawnT = 5; respawnThings(); }

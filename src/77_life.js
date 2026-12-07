@@ -175,7 +175,7 @@ rainbow.visible = false; rainbow.frustumCulled = false; scene.add(rainbow);
 let rainbowUntil = -1, wasRaining = false;
 function updateRainbow() {
   if (W.rain > 0.45) wasRaining = true;
-  if (wasRaining && W.rain < 0.12) { wasRaining = false; if (sunElev > 0.05 && sunElev < 0.6) { rainbowUntil = state.gameMin + 35; toast('A rainbow arches over the valley.'); } }
+  if (wasRaining && W.rain < 0.12) { wasRaining = false; if (snowF < 0.5 && sunElev > 0.05 && sunElev < 0.6) { rainbowUntil = state.gameMin + 35; toast('A rainbow arches over the valley.'); } }
   const a = rainbowUntil > state.gameMin ? Math.min(1, (rainbowUntil - state.gameMin) / 8, 1) : 0;
   rainbow.material.uniforms.uA.value = lerp(rainbow.material.uniforms.uA.value, a * (1 - W.cover * 0.4), 0.02);
   rainbow.visible = rainbow.material.uniforms.uA.value > 0.01;
