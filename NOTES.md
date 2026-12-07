@@ -137,6 +137,7 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 - **Not yet verified:** real-GPU frame rate, how mouse and movement feel, audio, and a full playthrough.
 
 ## Ideas / next steps
+- **Worlds (planned 2026-12-07):** a different world per journey (valley first, then desert, morass/forest, plateau; archipelago later). Full backlog in `WORLDS.md`.
 - Feedback from the user after playing (pace, needs balance, weather frequency).
 - People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
 - Balance passes: food may still be too easy (the start has 1 bread plus baskets).

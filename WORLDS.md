@@ -1,0 +1,158 @@
+# Worlds: implementation backlog
+
+Status: **planned, not started** (agreed with the user on 2026-12-07). Nothing here is built yet.
+
+## The idea
+
+Each journey takes place in its own world. The valley is always the first. After you reach a world's shrine (or holy place), the next journey
+takes you to a world you haven't walked yet. Every world is a self-contained pilgrimage with its own lore. It uses the same core systems
+(walking, food, water, warmth, weather, the clock, safe sites, camp), but each world **pushes a different one to the front**. That is how
+this stays "deeper, not wider": no new systems per world unless one is truly unavoidable. Instead, the existing dials are turned differently.
+
+Candidate worlds, in the agreed order:
+
+| # | World | What it pushes to the front | Notes |
+|---|-------|-----------------------------|-------|
+| 1 | **Valley** (exists) | Everything gently, evenly | The first journey, always |
+| 2 | **Desert** | Water; heat by day and cold at night; walking at dawn and dusk | Best fit: nearly all retuning. Chosen to prove the framework |
+| 3 | **Morass** or **Forest** | Morass: wet feet and warmth, boiling water. Forest: light, direction, sound | Pick after playing the desert |
+| 4 | the other of the two | | |
+| 5 | **High plateau / tundra** | Warmth, shelter, whiteouts, short days | Replaces "snowy mountains", which overlaps the valley's upper climb |
+| later | **Archipelago** | Wind and sailing | Changes the core verb (walking → sailing). A separate decision once 1–4 are proven |
+
+### Guiding rules (from the user's feedback over time)
+- **One world at a time, fully realised.** Five thin worlds are worse than one rich valley.
+- **Less is more.** Every addition has to deepen an existing system or the mood.
+- Tone stays gentle and meditative. Failure is still game over (the save of that journey is deleted).
+- Assets are CC0 or public domain only, with sources recorded in `assets/audio/SOURCES.md`. No personal info in public files.
+- Ask before every publish (see NOTES.md → Hosting).
+
+---
+
+## Phase 0: Decisions to confirm before starting
+
+- [ ] **How the next world is chosen.** The options are a random unwalked world, or a quiet choice on the end card ("Where will your feet take you?"). The leaning is random among unwalked worlds, with the valley always first.
+- [ ] **What carries over between journeys.** The suggestion is nothing in the inventory, only a list of walked worlds and maybe a line in the journal.
+- [ ] **Whether worlds can be replayed** once all are walked. The suggestion is yes, random among all.
+- [ ] **The goal per world.** Is it always a "shrine", or is each world's holy place different (an oasis temple, a sunken bell, a great tree, a cairn)?
+
+## Phase 1: World-definition refactor (valley stays pixel-identical)
+
+Goal: the engine reads one `WORLD` object instead of valley assumptions scattered through the code. There is **no visible change**. The test
+suite proves it: the world layout must be identical, the 8 views pixel-identical, and the 33 gameplay checks must pass.
+
+Where the valley is currently hard-coded:
+- `10_world.js`
+  - the `baseHeight` terrain shape and `PEAK`
+  - the north–south route assumptions (`cxz(z)`)
+  - the hand-placed `SITES`
+  - ponds, settlements (`HOUSES`, `FOOT`) and the POI layout
+- `20_bake.js`
+  - the vegetation mix and densities (`veg.round / poplar / bush / rock`)
+  - the palette `P`
+  - the colour bands by height (dry, rock and snow lines)
+- `30_render.js` / `65_paintsky.js`: the painted far ranges and cloud banks, sky colours, and the fog and mist floor
+- `60_weather.js`: the `WEATHER` table, the `SCRIPT` for days 1–2, the random weather mix, `WEATHER_MSG`, and the snow line (`snowF` in `90_start.js`)
+- `70_state.js`: the `TUNING` table (needs, warmth, the clock), plus the start inventory and position
+- `50_places.js` / `76_pois.js`: wells, baskets, the Old Tree, Hollow Rock, the windmill, the shrine, the discoveries and lore text
+- `71_sound.js` / `78_ambience.js`: the ambience mix (birds, crickets, owls, water, wind)
+
+Tasks:
+- [ ] Define a `WORLD` schema. Each part below is a list of fields:
+  - **identity:** `id`, `name`, `intro`
+  - **terrain:** `size`, `heightFn`, `routeFn`
+  - **places:** `sites[]`, `palette`, `bands`, `vegetation`, `settlements`, `pois[]` (with lore)
+  - **sky and weather:** `sky`, `weather` (the table, script and random mix), `snowLine`
+  - **balance and sound:** `tuning` (overrides on top of the defaults), `ambience`
+  - **ending:** `goal` (type, lore, ending text)
+- [ ] Move all valley data into `src/worlds/valley.js` (or `05_world_valley.js`, to keep the build order) and make the engine read `WORLD.*`.
+- [ ] Keep the seeded `rand()` sequence identical for the valley: the order of world generation must not change. The test suite's layout check guards this.
+- [ ] Add a world selector: a `?world=<id>` URL param for debugging (also available in `?preview`), plus `_game.world`.
+- [ ] Re-run the full suite: everything must pass with **no** new baseline.
+
+Acceptance: the valley is byte-for-byte the same in play. Adding a world means adding one file of data plus any world-specific shader or prop code.
+
+## Phase 2: Journeys and saves
+
+- [ ] Saves keyed per journey: `traveler.save.v2` = `{ world, ...state }` and `traveler.walked = [ids]`. Migrate a v1 save as `valley`.
+- [ ] The interruption save (`traveler.suspend.v1`) also records the world.
+- [ ] End card after the goal: "Your journey is complete", plus a line of what's next. Then start the next journey (fresh needs and inventory).
+- [ ] The title screen shows which journey you're on, and maybe a small row of walked worlds as quiet marks (not achievements).
+- [ ] Tests: the save round-trip with the world, migration from v1, and "next world is unwalked".
+
+## Phase 3: The desert (the first new world)
+
+**Pitch:** a pilgrimage across red and ochre dunes and rock shelves to a temple at a spring in the cliffs. Water is the journey.
+
+Systems, turned (mostly `tuning` overrides):
+- **Water:**
+  - thirst roughly doubles in daytime heat
+  - oases and wells are the safe sites
+  - a few dry wells along the way (lore: the old route moved)
+  - a waterskin capacity matters
+- **Warmth inverted:**
+  - midday sun *overheats*: warmth above a comfort band costs water and slows you, so shade under rock or a tent helps
+  - nights are freezing, so camp and fire matter
+  - possible approach: keep a single warmth bar where too hot is also bad, or add heat as "warmth > 85 drains water faster". Prefer the second, because it adds no new UI.
+- **The clock:**
+  - dawn and dusk are the walking hours, and resting through noon becomes a real choice
+  - longer, clearer nights with a huge star sky
+- **Weather:** mostly clear, with heat shimmer (a post-processing wobble near the horizon), and a **sandstorm** in place of the thunderstorm (low visibility, wind, warmth loss, take shelter). There is no rain, apart from a rare desert rain that brings a short bloom.
+- **Food:** scarce. Dates at oases, and rare traders in settlements.
+- **Path:** cairns and posts instead of a trodden path. Follow-the-path follows the cairn line. Sand drifts partly hide it.
+
+Content:
+- [ ] Terrain: dunes (ridged noise aligned to the wind), rock shelves and mesas, a canyon to the goal. Find the route along firm ground.
+- [ ] Palette and bands: sand, ochre, red rock, dark varnished rock, salt flats. The ground detail (`GROUND_GLSL`) gets a sand channel with wind ripples, which can reuse the snow ripple code.
+- [ ] Vegetation: palms at oases, scrub and thorn bushes, a few dead trees. No grass, or sparse dry tufts only (the grass system at a low level and coloured dry).
+- [ ] Settlements: 2 oasis villages (flat-roofed mud-brick houses, awnings), a caravanserai as a wild safe site.
+- [ ] Sky: a pale hot horizon, deep blue zenith, dust haze. Painted far ranges become mesas.
+- [ ] Sound: wind over sand (hiss, gusts), rare birds at oases only, insects at dusk, total quiet at night, and a well rope and bucket. All CC0.
+- [ ] Discoveries and lore: about 8 POIs (a half-buried statue, a dry well with an inscription, bones of a caravan animal, a rock shelter with old paintings, a salt-flat mirage, …) with text telling the desert's mythology of the spring.
+- [ ] The goal: a temple carved into the cliff, built around a spring. The ending text has its own voice.
+- [ ] Ambient life: lizards, a hawk circling, camels at the oasis (instead of sheep), the pilgrim equivalent (a lone caravan in the distance).
+- [ ] Tests: add desert views and desert-specific gameplay checks (heat drains water at noon, the sandstorm toast and shelter, the oasis rest saves).
+
+Acceptance: played start to finish, it feels like a *different pilgrimage*, not a reskin. Water planning and time of day really shape the walk.
+
+## Phase 4: Second new world (morass or forest; decide after playing the desert)
+
+**Morass:**
+- wading costs warmth, and boardwalks are the path
+- standing water must be boiled at the fire, which deepens cooking: raw water costs a little health or warmth
+- mist most mornings and will-o'-wisps at night
+- stilt villages and a sunken bell tower as the goal
+- frogs and bitterns in the sound
+
+**Forest:**
+- the canopy dims the light, and dusk comes an hour early under the trees
+- short sightlines, so the map and the path matter more
+- food is plentiful (mushrooms, nuts) but warmth is fine
+- clearings as safe sites
+- the goal is a great tree or a ring of stones
+- sound takes the lead: woodpeckers, creaking trunks, and wind in the canopy you hear before you feel
+
+## Phase 5: High plateau / tundra
+
+Warmth dominates. There are shelter huts, whiteouts (the snowfall from `60_weather.js` with heavy wind and fog), short days, and a cairn line as
+the path. Reindeer or wild horses take the place of sheep. The goal is a lonely chapel or a standing stone on the high ground.
+
+## Later: archipelago (a separate decision)
+
+A journey by sea between islands. Wind becomes the engine, which suits Windward's "a world shaped by wind" perfectly. Islands are the safe
+sites, and fresh water is scarce. It needs new controls (sail trim, rudder), boat physics, a camera and open-water rendering at scale, so it's
+basically a second game mode. Only consider it once worlds 1–4 work.
+
+---
+
+## Cross-cutting checklist (per world)
+- [ ] `WORLD` data file and any world-specific shaders or props
+- [ ] tuning overrides, reviewed against the needs balance
+- [ ] weather table and the day 1–2 script
+- [ ] palette, ground detail channels, vegetation, painted sky
+- [ ] ambience mix with CC0 sounds (recorded in SOURCES.md)
+- [ ] 6–10 discoveries with lore, plus the goal and its ending text
+- [ ] control-aware hints still make sense (wording per world, if needed)
+- [ ] mobile performance check (low quality tier)
+- [ ] test views plus world-specific gameplay checks, a new baseline, and the full suite green
+- [ ] NOTES.md section, then ask before publishing
