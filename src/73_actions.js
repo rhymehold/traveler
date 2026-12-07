@@ -13,7 +13,8 @@ WELLS.forEach(w => interactables.push({ x: w.x, z: w.z, r: 1.4, avail: () => tru
 BASKETS.forEach(b => interactables.push({ x: b.x, z: b.z, r: 0.9, avail: () => b.day !== Math.floor(state.gameMin / 1440), label: 'take the bread left out for pilgrims',
   act: () => { if (state.inv.bread >= TUNING.carry.bread) return toast('You already carry all the bread you need.'); state.inv.bread = Math.min(TUNING.carry.bread, state.inv.bread + 2); b.day = Math.floor(state.gameMin / 1440);
     b.loaves.forEach(l => l.visible = false); sfx('pick'); toast('Someone has left bread out for passing pilgrims. You take two loaves.'); } }));
-interactables.push({ x: BELL_POS.x, z: BELL_POS.z, r: 2.2, avail: () => !state.done, label: 'ring the bell', act: () => finish() });
+const GOAL = { ...LANDMARKS.goal, ...WORLD.goal };   // where the journey ends: position from the landmark, words from the world
+interactables.push({ x: GOAL.x, z: GOAL.z, r: GOAL.r, avail: () => !state.done, label: GOAL.label, act: () => finish() });
 function findInteract() {
   const ci = campInteract(); if (ci) return ci;
   let best = null, bd = 2.6;

@@ -27,11 +27,18 @@ for (let i = 0; i < 44; i++) {
 /* ============================ seeds & fireflies, rain ============================ */
 const MOTE_R = 40, MOTES = 900, moteU = { uPx: { value: 1 } };
 const moteMat = new THREE.ShaderMaterial({
-  fog: true, transparent: true, depthWrite: false, uniforms: withFog({ ...U, ...moteU, uR: { value: MOTE_R } }),
+  fog: true, transparent: true, depthWrite: false, uniforms: withFog({ ...U, ...moteU, uR: { value: MOTE_R }, uPonds: { value: (PONDS.length ? PONDS : [{ x: 1e5, z: 1e5, r: 1 }]).map(p => new THREE.Vector3(p.x, p.z, p.r)) } }),
   vertexShader: GLSL + /* glsl */`
     #include <fog_pars_vertex>
     uniform float uTime, uR, uNight, uPx, uRain, uWindStr; uniform vec3 uPlayer, uSun, uAmbient; uniform vec2 uWind;
     attribute vec4 aSeed; varying float vA; varying vec3 vC;
+    uniform vec3 uPonds[${Math.max(1, PONDS.length)}];
+    // fireflies keep to a few places: the shores of ponds and some sheltered meadow glades
+    float glade(vec2 p) {
+      float k = smoothstep(0.74, 0.8, vnoise(p * 0.011 + 31.0));
+      for (int i = 0; i < ${Math.max(1, PONDS.length)}; i++) k = max(k, smoothstep(uPonds[i].z + 28.0, uPonds[i].z + 6.0, distance(p, uPonds[i].xy)));
+      return k;
+    }
     void main() {
       float ph = aSeed.w;
       vec2 drift = uWind * uTime * (0.8 + ph * 1.2) * (0.5 + uWindStr) + vec2(sin(uTime * 0.31 + ph * 20.0), cos(uTime * 0.27 + ph * 13.0)) * 3.0;
@@ -44,7 +51,7 @@ const moteMat = new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * mvPosition;
       float edge = 1.0 - smoothstep(uR * 0.6, uR, length(world - uPlayer.xz));
       float blink = mix(1.0, smoothstep(0.2, 1.0, sin(uTime * (1.5 + ph * 2.5) + ph * 50.0)), uNight);
-      vA = edge * blink * max(mix(step(ph, 0.25), step(ph, 0.7), uNight), bf) * (1.0 - uRain);
+      vA = edge * blink * max(mix(step(ph, 0.25), step(ph, 0.065) * glade(world), uNight), bf) * (1.0 - uRain);
       vC = mix(vec3(1.0, 0.97, 0.9) * (uAmbient + uSun * 0.9), vec3(2.6, 2.3, 0.9), uNight);
       float k = fract(ph * 97.3);
       vec3 bcol = k < 0.4 ? vec3(0.98, 0.95, 0.8) : k < 0.7 ? vec3(0.98, 0.72, 0.25) : vec3(0.55, 0.68, 0.98);
@@ -143,40 +150,15 @@ composer.addPass(grade);
 composer.addPass(new OutputPass());
 
 /* ============================ time of day & weather ============================ */
-const KEYS = [
-  { e: -1.0, top: 0x070b1e, hor: 0x1b2647, sun: 0x8aa0d0, si: 0.6, sky: 0x34467a, gnd: 0x161b28, hi: 1.3, cl: 0x4c5678, cs: 0x232a44 },
-  { e: -0.18, top: 0x070b1e, hor: 0x1b2647, sun: 0x8aa0d0, si: 0.6, sky: 0x34467a, gnd: 0x161b28, hi: 1.3, cl: 0x4c5678, cs: 0x232a44 },
-  { e: -0.02, top: 0x2c3a70, hor: 0xc9826c, sun: 0xff8a50, si: 0.0, sky: 0x6a6496, gnd: 0x3a3038, hi: 1.2, cl: 0xe89a84, cs: 0x5a5a88 },
-  { e: 0.08, top: 0x4a6cb0, hor: 0xf5b47a, sun: 0xffa262, si: 2.0, sky: 0x9a9cc8, gnd: 0x5a4a3a, hi: 1.35, cl: 0xffd2a4, cs: 0x8a88b8 },
-  { e: 0.3, top: 0x5a8ed4, hor: 0xf3dcb4, sun: 0xffdaa8, si: 3.0, sky: 0xb0c8ea, gnd: 0x6a6440, hi: 1.5, cl: 0xfff3e0, cs: 0x9ca6cc },
-  { e: 0.65, top: 0x4b88d6, hor: 0xcfe4f0, sun: 0xfff4e2, si: 3.2, sky: 0xbcd6f2, gnd: 0x6b6a45, hi: 1.6, cl: 0xffffff, cs: 0xa8b4d4 },
-  { e: 1.0, top: 0x4b88d6, hor: 0xcfe4f0, sun: 0xfff4e2, si: 3.2, sky: 0xbcd6f2, gnd: 0x6b6a45, hi: 1.6, cl: 0xffffff, cs: 0xa8b4d4 },
-];
-const WEATHER = {
-  clear: { cover: 0.15, rain: 0, wind: 0.6, fog: 1.0, mist: 0 },
-  cloudy: { cover: 0.65, rain: 0, wind: 0.95, fog: 0.5, mist: 0 },
-  rain: { cover: 0.95, rain: 0.65, wind: 1.1, fog: 0.13, mist: 0.15 },
-  storm: { cover: 1.0, rain: 1.0, wind: 2.1, fog: 0.08, mist: 0 },
-  mist: { cover: 0.45, rain: 0, wind: 0.25, fog: 0.3, mist: 0.88 },     // mist lies in the valley; the ridges rise out of it
-};
-const WEATHER_MSG = {
-  clear: 'The clouds part. The valley opens up around you.',
-  cloudy: 'Clouds drift in over the ridge, and the wind freshens.',
-  rain: 'The first drops of rain. It will be cold out in the open.',
-  snow: 'Snow begins to fall, soft and silent. It will be cold out in the open.',
-  blizzard: 'The wind rises and the snow thickens. Find shelter.',
-  storm: 'The wind is rising hard. A storm is coming — find shelter.',
-  mist: 'A soft mist has settled over the valley.',
-};
-// A gentle script for the first two days, then the weather finds its own way.
-const SCRIPT = [[0, 'clear'], [10.5 * 60, 'cloudy'], [13 * 60, 'rain'], [15.3 * 60, 'cloudy'], [17 * 60, 'clear'], [1440 + 4.5 * 60, 'mist'], [1440 + 9 * 60, 'clear'], [1440 + 14 * 60, 'cloudy'], [1440 + 16 * 60, 'storm'], [1440 + 18.5 * 60, 'rain'], [1440 + 20 * 60, 'cloudy']];
-const SCRIPT_END = 1440 * 2;
+const KEYS = WORLD.sky.keys;   // sky colours by sun elevation
+const WEATHER = WORLD.weather.types;
+const WEATHER_MSG = WORLD.weather.msg;
+const SCRIPT = WORLD.weather.script, SCRIPT_END = WORLD.weather.scriptEnd;   // a gentle script for the first days, then the world's own mix
 function weatherAt(min) {
   if (params.get('weather')) return params.get('weather');
   if (min < SCRIPT_END) { let w = 'clear'; for (const [t, n] of SCRIPT) if (min >= t) w = n; return w; }
   const period = Math.floor((min - SCRIPT_END) / 240), r = hash1(period), hour = (min % 1440) / 60;
-  if (hour > 4 && hour < 9 && hash1(period + 0.5) < 0.3) return 'mist';
-  return r < 0.4 ? 'clear' : r < 0.7 ? 'cloudy' : r < 0.88 ? 'rain' : 'storm';
+  return WORLD.weather.random(r, hour, period);
 }
 const W = { ...WEATHER.clear }; let wName = 'clear', wetness = 0;
 const cA = new THREE.Color(), cB = new THREE.Color();
@@ -233,7 +215,7 @@ function updateSky() {
   rangeU.uHaze.value.copy(env.hor);
   rangeU.uVis.value = smooth(0.1, 0.6, W.fog);
   rainU.uRainCol.value.copy(env.hor).lerp(cA.setRGB(0.8, 0.85, 0.9), 0.4);
-  starMat.opacity = smooth(0.3, 1, nightF) * (1 - W.cover * 0.9);
+  paintSkyU.uStars.value = smooth(0.3, 1, nightF) * (1 - W.cover * 0.9);
   moteMat.blending = nightF > 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending;
   winMat.emissiveIntensity = Math.max(nightF * 1.6, W.rain * 0.5);
   const lampOn = Math.max(nightF, W.rain * 0.4);

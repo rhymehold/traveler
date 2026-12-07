@@ -86,6 +86,6 @@ function updateNeeds(dtGame, dtReal) {
   if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.light.intensity = 0; fire.flames.forEach(f => f.visible = false); toast('The campfire has burned down to embers.'); }
   const hour = (state.gameMin % 1440) / 60;
   if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), 'Night is falling. It is best to spend it somewhere safe.');
-  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== 'elsmere') toast(`You reach ${s.name}. A safe place to rest${ctl('rest')}.`); if (s.kind === 'goal') toast('The Shrine of the Four Winds. The bell waits.'); }
+  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== WORLD.start) toast(`You reach ${s.name}. A safe place to rest${ctl('rest')}.`); if (s.kind === 'goal') toast(WORLD.text.arriveGoal); }
 }
 

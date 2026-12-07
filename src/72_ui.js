@@ -45,8 +45,8 @@ function pauseCard() {
 }
 function titleCard() {
   const cont = suspended ? `<button id="b-cont">Resume where you left off</button>` : save ? `<button id="b-cont">Continue from ${siteById[save.site].name}</button>` : '';
-  showCard(`<h1>TRAVELER</h1><div class="sub">a pilgrimage to the Shrine of the Four Winds</div>
-    <p style="font-style:italic;color:#6a5f4a">The shrine sits on the mountain at the far end of the valley.<br>Walk there. Eat, drink, keep warm, and rest where it is safe.</p>
+  showCard(`<h1>TRAVELER</h1><div class="sub">${WORLD.text.subtitle}</div>
+    <p style="font-style:italic;color:#6a5f4a">${WORLD.text.intro}</p>
     ${CONTROLS}<div>${cont}<button id="b-new" class="${cont ? 'alt' : ''}">${cont ? 'Begin anew' : 'Begin the journey'}</button></div>${qualityRow()}`);
   bindQuality();
   if (suspended) $('b-cont').onclick = () => { loadSave(suspended); dropKey(SUSPEND_KEY); begin('resume'); };
@@ -57,8 +57,7 @@ function begin(fresh) {
   state.started = true; startAudio(); lock(); hideCard();
   if (fresh === 'resume') toast('You pick up where you left off.');
   else if (fresh) {
-    toast('Day 1. You leave Elsmere at first light.');
-    toast('The Shrine of the Four Winds waits on the mountain far to the north.');
+    WORLD.text.setOut.forEach(t => toast(t));
     toast(`Follow the path. ${ctl('map')}`);
   } else toast(`You set out again from ${siteById[state.lastSite].name}.`);
 }
@@ -144,8 +143,8 @@ function gameOver(cause) {
   setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);
 }
 function finish() {
-  state.done = true; sfx('bell'); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  setTimeout(() => endCard(`<h2>The bell's voice carries on the wind</h2><div class="sub">You have reached the Shrine of the Four Winds.</div>
+  state.done = true; sfx(WORLD.goal.sound); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
+  setTimeout(() => endCard(`<h2>${WORLD.text.endTitle}</h2><div class="sub">${WORLD.text.endSub}</div>
     <p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin a new journey</button>`), 2500);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); $('b-stay').onclick = () => { lock(); hideCard(); }; }, 3200);
 }

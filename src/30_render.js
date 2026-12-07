@@ -78,13 +78,13 @@ const withFog = u => ({ ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uMi
 
 /* ============================ atmosphere: mist in the fog, cloud shadows & wetness on every painted surface ============================ */
 // Valley mist pools in the low ground: every fogged shader gets it through three's fog chunks.
-// The valley floor rises from ~14 m in the south to ~52 m in the north (same rise as baseHeight).
+// Where it pools is set by the world (WORLD.mistFloor).
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth; varying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogDepth = - mvPosition.z;\nvFogWorld = transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz);\n#endif';
 THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float uMist; uniform vec3 uMistCol;\nvarying float vFogDepth; varying vec3 vFogWorld;\n#endif';
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-  float floorY = 14.0 + clamp((400.0 - vFogWorld.z) / 1700.0, 0.0, 1.0) * 38.0;
+  float floorY = ${WORLD.mistFloor};
   float mist = uMist * (1.0 - smoothstep(2.0, 26.0, vFogWorld.y - floorY)) * (1.0 - exp(-vFogDepth / 55.0));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(mist, 0.0, 0.93));
@@ -104,15 +104,14 @@ function patchToon(sh) {
 }
 THREE.MeshToonMaterial.prototype.onBeforeCompile = patchToon;
 
-/* ============================ sky, stars, far ranges ============================ */
+/* ============================ sky, far ranges ============================ */
 const skyU = { uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSunCol: { value: new THREE.Color() },
   uSunPos: { value: new THREE.Vector3() }, uMoonPos: { value: new THREE.Vector3() }, uNight: U.uNight, uCover: { value: 0 } };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(5200, 48, 24));   // its painted material is set in 65_paintsky.js
 sky.renderOrder = -2; sky.frustumCulled = false; scene.add(sky);
-const starGeo = new THREE.BufferGeometry();
-{ const p = []; for (let i = 0; i < 1800; i++) { const v = new THREE.Vector3(rand() - .5, rand() * .9 + .03, rand() - .5).normalize().multiplyScalar(5000); p.push(v.x, v.y, v.z); } starGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); }
-const starMat = new THREE.PointsMaterial({ color: 0xfff8e8, size: 1.6, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false });
-const stars = new THREE.Points(starGeo, starMat); stars.renderOrder = -1; scene.add(stars);
+// Stars are painted into the sky dome (65_paintsky.js). They used to be 1800 points made from the world's rand() sequence;
+// those numbers are still drawn so everything generated after this point stays the same.
+for (let i = 0; i < 1800 * 3; i++) rand();
 
 const rangeU = { uHaze: { value: new THREE.Color() }, uVis: { value: 1 } };
 // (the distant painted ranges live in 65_paintsky.js)

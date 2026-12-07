@@ -19,8 +19,7 @@ const sheep = [];
       sheep.push({ g, head, home: c, tx: x, tz: z, wait: rand() * 8, graze: rand() * 6, phase: rand() * 10, baa: 10 + rand() * 30 });
     }
   }
-  flock(siteById.elsmere, 5, siteById.elsmere.flat * 0.9, siteById.elsmere.flat * 1.4);
-  flock(siteById.brindle, 7, siteById.brindle.flat * 0.9, siteById.brindle.flat * 1.5);
+  for (const f of WORLD.flocks || []) { const s = siteById[f.site]; flock(s, f.n, s.flat * f.r[0], s.flat * f.r[1]); }
 }
 function updateSheep(dt) {
   for (const s of sheep) {
@@ -84,8 +83,7 @@ function updatePilgrim(dt) {
   const d = dist2(x, z, player.pos.x, player.pos.z);
   if (d < 7 && !pilgrim.greeted) {
     pilgrim.greeted = true; pilgrim.wait = 14;
-    toast('A pilgrim coming down the valley stops and nods to you.');
-    toast('“The bell is still ringing in my ears. Go gently — and if Tes comes up the valley, don’t argue with him. Wait under rock.”');
+    WORLD.text.pilgrim.forEach(t => toast(t));
   }
   if (pilgrim.t < 0.012) { pilgrim.done = true; pilgrim.g.visible = false; }
 }
@@ -175,7 +173,7 @@ rainbow.visible = false; rainbow.frustumCulled = false; scene.add(rainbow);
 let rainbowUntil = -1, wasRaining = false;
 function updateRainbow() {
   if (W.rain > 0.45) wasRaining = true;
-  if (wasRaining && W.rain < 0.12) { wasRaining = false; if (snowF < 0.5 && sunElev > 0.05 && sunElev < 0.6) { rainbowUntil = state.gameMin + 35; toast('A rainbow arches over the valley.'); } }
+  if (wasRaining && W.rain < 0.12) { wasRaining = false; if (snowF < 0.5 && sunElev > 0.05 && sunElev < 0.6) { rainbowUntil = state.gameMin + 35; toast(WORLD.text.rainbow); } }
   const a = rainbowUntil > state.gameMin ? Math.min(1, (rainbowUntil - state.gameMin) / 8, 1) : 0;
   rainbow.material.uniforms.uA.value = lerp(rainbow.material.uniforms.uA.value, a * (1 - W.cover * 0.4), 0.02);
   rainbow.visible = rainbow.material.uniforms.uA.value > 0.01;

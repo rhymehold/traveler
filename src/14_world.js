@@ -1,65 +1,15 @@
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-
-const params = new URLSearchParams(location.search);
-const PREVIEW = params.has('preview'), DEBUG = params.has('debug'), TEST = params.has('test');
-// ?test makes runs repeatable for the regression tests: seeded Math.random and a fixed frame time (see 90_start.js)
-if (TEST) { let s = 98765; Math.random = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
-await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
-
-/* ============================ noise & helpers ============================ */
-let seed = 7041988;
-const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-const perm = new Uint8Array(512);
+/* ============================ the world ============================ */
+// ?world=<id> picks a world for debugging; otherwise the valley (journeys choose later).
+const WORLD = WORLDS[params.get('world')] || WORLDS.valley;
+seed = WORLD.seed;
 { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
-const GX = [1, -1, 1, -1, 1, -1, 0, 0], GZ = [1, 1, -1, -1, 0, 0, 1, -1];
-const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
-const lerp = (a, b, t) => a + (b - a) * t;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
-function noise(x, y) {
-  const fx = Math.floor(x), fy = Math.floor(y), X = fx & 255, Y = fy & 255; x -= fx; y -= fy;
-  const u = fade(x), v = fade(y), a = perm[X] + Y, b = perm[X + 1] + Y;
-  const g = (h, dx, dy) => { h &= 7; return GX[h] * dx + GZ[h] * dy; };
-  return lerp(lerp(g(perm[a], x, y), g(perm[b], x - 1, y), u), lerp(g(perm[a + 1], x, y - 1), g(perm[b + 1], x - 1, y - 1), u), v);
-}
-function fbm(x, y, oct = 5) { let s = 0, a = 1, f = 1, n = 0; for (let i = 0; i < oct; i++) { s += a * noise(x * f + i * 17.3, y * f - i * 9.1); n += a; a *= 0.5; f *= 2.03; } return s / n; }
-const hash1 = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-
-/* ============================ the valley ============================ */
-// x runs across the valley, z along it: the journey starts in the south (z ≈ +1300) and ends in the north (z ≈ -1270).
-const X0 = -500, Z0 = -1500, WX = 1000, WZ = 3000, CELL = 2.5;
+const { x0: X0, z0: Z0, wx: WX, wz: WZ, cell: CELL } = WORLD.bounds;
 const NX = WX / CELL + 1, NZ = WZ / CELL + 1;
-const cxz = z => 85 * Math.sin(z * 0.0021 + 0.5) + 45 * Math.sin(z * 0.0053 + 2.0);   // valley centre line
-const PEAK = { x: cxz(-1270), z: -1270 };
-function baseHeight(x, z) {
-  const dx = Math.abs(x - cxz(z));
-  let h = 14 + fbm(x * 0.0035, z * 0.0035, 5) * 24 + fbm(x * 0.012 + 30, z * 0.012, 3) * 3;
-  h += clamp((400 - z) / 1700, 0, 1) * 38;                                     // the valley climbs gently north
-  const w = smooth(150, 420, dx + fbm(x * 0.004 + 5, z * 0.004, 3) * 90);       // valley walls
-  const ridge = 1 - Math.abs(noise(x * 0.006 + 7, z * 0.006 + 3));
-  h += w * (130 + ridge * ridge * 120 + fbm(x * 0.011, z * 0.011, 3) * 50);
-  h += smooth(-1340, -1490, z) * 230 + smooth(1380, 1495, z) * 110;            // closed ends
-  const md2 = (x - PEAK.x) ** 2 + (z - PEAK.z) ** 2;
-  h += 205 * Math.exp(-md2 / (2 * 150 * 150));                                  // the holy mountain
-  return h;
-}
+const cxz = WORLD.centre, baseHeight = WORLD.baseHeight;
 
 // Safe places along the way
-const SITES = [
-  { id: 'elsmere', name: 'Elsmere', kind: 'village', z: 1290, off: 0, r: 40, flat: 50 },
-  { id: 'oldtree', name: 'the Old Tree', kind: 'wild', z: 640, off: 55, r: 15, flat: 22 },
-  { id: 'hollow', name: 'Hollow Rock', kind: 'wild', z: -60, off: 160, r: 8, flat: 16 },
-  { id: 'brindle', name: 'Brindlemoor', kind: 'village', z: -760, off: -45, r: 34, flat: 42 },
-  { id: 'shrine', name: 'the Shrine of the Four Winds', kind: 'goal', z: PEAK.z, off: 0, r: 13, flat: 18 },
-];
-for (const s of SITES) { s.x = s.id === 'shrine' ? PEAK.x : cxz(s.z) + s.off; s.h = baseHeight(s.x, s.z) - (s.id === 'shrine' ? 1 : 0); }
+const SITES = WORLD.sites.map(s => ({ ...s }));
+for (const s of SITES) { s.x = s.x ?? cxz(s.z) + s.off; s.h = baseHeight(s.x, s.z) - (s.sink || 0); delete s.sink; }
 const siteById = Object.fromEntries(SITES.map(s => [s.id, s]));
 
 /* ============================ the path ============================ */
@@ -73,17 +23,7 @@ function makePath(a, b, stopA, stopB, wobble) {
   }
   return pts;
 }
-const SPIRAL_R0 = 215;
-const spiralStart = { x: PEAK.x, z: PEAK.z + SPIRAL_R0 };
-const route = [];
-route.push(...makePath(siteById.elsmere, siteById.oldtree, 0, 0, 1.3));
-route.push(...makePath(siteById.oldtree, siteById.hollow, 0, 0, 4.1));
-route.push(...makePath(siteById.hollow, siteById.brindle, 0, 0, 2.7));
-route.push(...makePath(siteById.brindle, spiralStart, 0, 0, 5.5));
-for (let i = 0; i <= 64; i++) {                                    // one turn up around the mountain
-  const t = i / 64, a = Math.PI / 2 - t * Math.PI * 2, r = lerp(SPIRAL_R0, 6, Math.pow(t, 0.85));
-  route.push([PEAK.x + Math.cos(a) * r, PEAK.z + Math.sin(a) * r]);
-}
+const route = WORLD.route(siteById);
 const segs = []; for (let i = 0; i < route.length - 1; i++) segs.push([...route[i], ...route[i + 1]]);
 let routeLen = 0; for (const [ax, az, bx, bz] of segs) routeLen += Math.hypot(bx - ax, bz - az);
 const SEG_CELL = 16, segGrid = new Map();
@@ -106,7 +46,7 @@ function pathDist(x, z) {
 
 /* ============================ ponds ============================ */
 const PONDS = [];
-for (const p of [{ z: 990, off: -60, r: 11 }, { z: 612, off: 88, r: 12 }, { z: 300, off: -45, r: 9 }, { z: -390, off: 50, r: 11 }, { z: -1010, off: 70, r: 8 }]) {
+for (const p of WORLD.ponds) {
   const base = cxz(p.z) + p.off;
   let x = base;
   for (let k = 0; k < 40; k++) {
@@ -180,35 +120,20 @@ function spotNear(site, rMin, rMax, avoid) {
   }
   return { x: site.x + rMin, z: site.z };
 }
-const MILL_POS = spotNear(siteById.brindle, 20, 30, []);
-FOOT.push({ ...MILL_POS, r: 6 });
-const elsHouses = layoutVillage(siteById.elsmere, 7, []);
-const briHouses = layoutVillage(siteById.brindle, 3, [MILL_POS]);
-const WELLS = [spotNear(siteById.elsmere, 5, 11, FOOT), spotNear(siteById.brindle, 5, 11, [...FOOT, { ...MILL_POS, r: 8 }])];
-WELLS.forEach(w => FOOT.push({ ...w, r: 2.6 }));
-const BASKETS = [elsHouses[1], briHouses[1] || briHouses[0]].map(h => {
+const WELLS = [], BASKETS = [];
+function basketBy(h) {   // a bread basket on a table by a house's door
   const fx = h.x + Math.sin(h.rot) * (h.d / 2 + 1.6) + Math.cos(h.rot) * 2.2, fz = h.z + Math.cos(h.rot) * (h.d / 2 + 1.6) - Math.sin(h.rot) * 2.2;
   return { x: fx, z: fz, rot: h.rot, site: h.site, day: -1 };
-});
-// Hollow Rock opens toward the valley centre
-const HOLLOW = siteById.hollow; HOLLOW.open = Math.atan2(cxz(HOLLOW.z) - HOLLOW.x, 0);
-const OLD = siteById.oldtree;
+}
+const SPOTS = WORLD.settle(siteById) || {};   // world-specific spots for its own props
 
-/* ============================ points of interest (layout only; meshes & lore in 75_life.js) ============================ */
+/* ============================ points of interest (layout only; meshes & lore in 76_pois.js) ============================ */
 const routeCum = [0]; for (let i = 1; i < route.length; i++) routeCum.push(routeCum[i - 1] + dist2(route[i - 1][0], route[i - 1][1], route[i][0], route[i][1]));
 function routeAt(t) {
   const L = clamp(t, 0, 1) * routeCum[routeCum.length - 1]; let i = routeCum.findIndex(c => c >= L); i = clamp(i, 1, route.length - 1);
   const a = route[i - 1], b = route[i], f = (L - routeCum[i - 1]) / ((routeCum[i] - routeCum[i - 1]) || 1);
   return { x: lerp(a[0], b[0], f), z: lerp(a[1], b[1], f), dx: b[0] - a[0], dz: b[1] - a[1] };
 }
-const POI_DEF = [
-  { id: 'cairn', t: 0.035, off: 30, side: 1, r: 3 }, { id: 'milestone', t: 0.1, off: 4, side: -1, r: 1.5, minPath: 2.5 },
-  { id: 'camp', t: 0.17, off: 55, side: -1, r: 4 }, { id: 'listening', t: 0.3, off: 70, side: 1, r: 3, high: true },
-  { id: 'statue', t: 0.36, off: 50, side: -1, r: 5 }, { id: 'spring', t: 0.49, off: 45, side: -1, r: 4 },
-  { id: 'bench', t: 0.55, off: 60, side: 1, r: 6, high: true }, { id: 'grave', t: 0.6, off: 32, side: -1, r: 3 },
-  { id: 'shepherd', t: 0.645, off: 70, side: -1, r: 6 }, { id: 'chimes', t: 0.71, off: 55, side: 1, r: 4 },
-  { id: 'chapel', t: 0.79, off: 48, side: -1, r: 8, maxSlope: 0.45 }, { id: 'staff', t: 0.9, off: 22, side: 1, r: 2, maxSlope: 0.85 },
-];
 const POIS = [];
 function poiSearch(d, side, slopeMax) {
   const p = routeAt(d.t), l = Math.hypot(p.dx, p.dz) || 1, ux = p.dx / l, uz = p.dz / l, nx = -uz * side, nz = ux * side;
@@ -224,11 +149,11 @@ function poiSearch(d, side, slopeMax) {
   }
   return best && { ...best, rot: Math.atan2(p.x - best.x, p.z - best.z) };
 }
-for (const d of POI_DEF) {
+for (const d of WORLD.pois) {
+  if (d.at) { const st = siteById[d.at]; POIS.push({ ...d, x: st.x, z: st.z, rot: 0 }); continue; }
   const s0 = d.maxSlope ?? 0.33;
   const best = poiSearch(d, d.side, s0) || poiSearch(d, -d.side, s0) || poiSearch(d, d.side, s0 + 0.2) || poiSearch(d, -d.side, s0 + 0.2);
   if (!best) { console.warn('no spot for', d.id); continue; }
   POIS.push({ ...d, ...best });
   FOOT.push({ x: best.x, z: best.z, r: d.r });
 }
-POIS.push({ id: 'paintings', x: HOLLOW.x, z: HOLLOW.z, r: 2, rot: 0, inside: true });

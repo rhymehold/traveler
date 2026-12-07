@@ -112,14 +112,25 @@ The challenges are weather, gathering resources, and the distance between safe p
   then 9–80 s of silence depending on time of day (birdActivity: dawn > morning > evening > midday) and tree density. Beds only for the dawn chorus (5:00–7:45) and a soft woodland murmur deep in groves.
 - The test baseline was re-recorded for the new look (2026-12-04).
 
+## Night sky (2026-12-07, user: "too many glowbugs", "stars look jarring")
+- **Fireflies** are now few and only in contained places: about 6.5% of the motes (was 70%), and only around ponds (within ~28 m of the shore)
+  and in a few meadow glades (low-frequency noise, `glade()` in the mote shader in 60_weather.js). Elsewhere the night is dark.
+- **Stars are painted into the sky dome** (`starLayer()` in 65_paintsky.js) instead of 1800 hard point sprites: two layers of soft dabs
+  (many faint, few bright) with warm/cool tints and a slow twinkle, plus a faint painted milky band. They fade toward the horizon and are
+  hidden by the painted cloud and overcast (`uStars` from night and cover). Each star is kept inside its grid cell (a clipped halo shows as a square).
+  The old stars' rand() calls are still drawn in 30_render.js so everything generated afterwards stays the same. Night baseline re-recorded.
+
 ## Code structure (refactor 2026-12-03, behaviour unchanged)
 `src/` parts are concatenated in filename order into one module (`./build.sh`). Order matters only for code that runs at load:
 the world is generated from one seeded random sequence, so moving rand()-consuming code between files changes the valley (the tests catch it).
-- `10_world` terrain, sites, path, ponds, settlements, discovery spots · `20_bake` vegetation placement, ground colour, normals
+- `10_core` imports, URL params, seeded `rand()`, noise helpers, the `WORLDS` registry
+- `12_world_valley` **everything specific to the valley** (added 2026-12-07, see WORLDS.md Phase 1): terrain, sites, route, ponds, villages,
+  vegetation rules, palette, sky colours and painted ranges, weather, snow line, mist floor, texts, discoveries (lore, meshes, actions), landmarks, flocks
+- `14_world` picks `WORLD` (`?world=`, default valley) and generates terrain, sites, path, ponds, settlements, discovery spots · `20_bake` vegetation placement, ground colour, normals
 - `30_render` quality tiers, renderer, shared uniforms and GLSL (`NOISE_GLSL`, `GLSL`), terrain, grass · `40_props` blob geometry, chunked vegetation (LOD), berries, firewood
-- `50_places` cottages, wells, baskets, Old Tree, Hollow Rock, windmill, shrine, ponds, campfire · `60_weather` clouds, motes, rain, post-processing, time of day, weather
+- `50_places` cottages, wells, baskets, shared stone shapes, the world's landmarks (`WORLD.buildPlaces`), ponds, campfire · `60_weather` clouds, motes, rain, post-processing, time of day, weather
 - `65_paintsky` painted sky dome, matte-painted ranges, cloud banks
-- `70_state` **TUNING** (all balance numbers), state, player, saves · `71_sound` audio core, footsteps, effects · `72_ui` cards, toasts, HUD, map, bag, endings
+- `70_state` **TUNING** (all balance numbers; a world may override them via `WORLD.tuning`), state, player, saves · `71_sound` audio core, footsteps, effects · `72_ui` cards, toasts, HUD, map, bag, endings
 - `73_actions` gathering, eating, drinking, resting · `74_input` keyboard and mouse · `75_player` movement, needs
 - `76_pois` discoveries · `77_life` sheep, pilgrim, birds, rings, stars, rainbow, smoke · `78_ambience` recordings and synthesized ambience
 - `79_camp` camp and follow-the-path · `80_touch` touch controls · `82_gamepad` controllers · `90_start` main loop, debug hooks
@@ -137,7 +148,8 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 - **Not yet verified:** real-GPU frame rate, how mouse and movement feel, audio, and a full playthrough.
 
 ## Ideas / next steps
-- **Worlds (planned 2026-12-07):** a different world per journey (valley first, then desert, morass/forest, plateau; archipelago later). Full backlog in `WORLDS.md`.
+- **Worlds (2026-12-07):** a different world per journey (valley first, then a random unwalked one; desert, morass/forest, plateau; archipelago later).
+  Phase 0 decisions and Phase 1 (the `WORLD` refactor, valley pixel-identical) are done. Next: Phase 2 (journeys and saves). Full backlog in `WORLDS.md`.
 - Feedback from the user after playing (pace, needs balance, weather frequency).
 - People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
 - Balance passes: food may still be too easy (the start has 1 bread plus baskets).

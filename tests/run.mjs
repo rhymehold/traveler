@@ -60,6 +60,7 @@ if (mode !== 'baseline') {
   const ev = (p, f, a) => p.evaluate(f, a);
   const settle = (f, timeout = 60000) => p.waitForFunction(f, null, { timeout, polling: 250 }).catch(() => {});
   let p = await page(browser, U('preview&nohud&grass=4&q=low'), { width: 480, height: 270 }); await ready(p);
+  ok('the first journey is the valley', await ev(p, () => _game.world) === 'valley');
   let r = await ev(p, () => { const g = _game, b = g.berryBushes[0]; g.player.pos.set(b.x + 1.6, 0, b.z); const it = g.findInteract(); it.act(); return { lbl: it.label, berries: g.state.inv.berries }; });
   ok('gather berries', r.lbl === 'gather berries' && r.berries >= 4, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.state.needs.food = 40; g.eat(); return { food: g.state.needs.food, bread: g.state.inv.bread }; });

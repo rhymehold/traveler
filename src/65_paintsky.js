@@ -5,12 +5,24 @@
 // 3) A ring of painted cloud banks on the horizon, revealed by cloud cover.
 // All of it is greyscale "paint" coloured live from the time-of-day / weather palette.
 
-const paintSkyU = { ...skyU, uTime: U.uTime, uWind: U.uWind, uRain: U.uRain, uCloudLit: cloudU.uLit, uCloudShade: cloudU.uShade, uSunDirLit: U.uSunDir };
+const paintSkyU = { ...skyU, uTime: U.uTime, uWind: U.uWind, uRain: U.uRain, uCloudLit: cloudU.uLit, uCloudShade: cloudU.uShade, uSunDirLit: U.uSunDir, uStars: { value: 0 } };
 sky.material = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, uniforms: paintSkyU,
   vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: NOISE_GLSL + /* glsl */`
-    uniform vec3 uTop, uHor, uSunCol, uSunPos, uMoonPos, uCloudLit, uCloudShade; uniform float uNight, uCover, uTime, uRain; uniform vec2 uWind; varying vec3 vP;
+    uniform vec3 uTop, uHor, uSunCol, uSunPos, uMoonPos, uCloudLit, uCloudShade; uniform float uNight, uCover, uTime, uRain, uStars; uniform vec2 uWind; varying vec3 vP;
+    // painted stars: soft dabs of light on a 3D grid of cells around the dome (one chance per cell), two layers (many faint, few bright)
+    vec3 starLayer(vec3 d, float K, float p, float size, float gain) {
+      vec3 g = d * K, id = floor(g);
+      float r = hash(id.xy + id.z * 17.13 + K);
+      if (r > p) return vec3(0.0);
+      vec3 jit = 0.32 + 0.36 * vec3(hash(id.xy + 3.1 + id.z), hash(id.yz + 7.7 + id.x), hash(id.zx + 1.3 + id.y));
+      float a = length(g - id - jit) / K, k = r / p, rad = size * (0.6 + 0.8 * k * k);
+      float core = smoothstep(rad, rad * 0.2, a), halo = exp(-a * a / (rad * rad * 2.5)) * 0.22 * smoothstep(rad * 1.8, rad * 0.6, a);   // stays inside its cell
+      float tw = 0.82 + 0.18 * sin(uTime * (0.7 + 2.0 * k) + k * 40.0);
+      vec3 tint = mix(vec3(1.0, 0.9, 0.76), vec3(0.78, 0.86, 1.0), hash(id.zy + 5.3));
+      return tint * (core + halo) * gain * (0.45 + 0.55 * k) * tw;
+    }
     void main() {
       vec3 d = normalize(vP); float h = d.y;
       vec2 sp = d.xz / (abs(h) + 0.22);
@@ -41,6 +53,12 @@ sky.material = new THREE.ShaderMaterial({
       c += uSunCol * (pow(s, 6.0) * 0.26 + pow(s, 48.0) * 0.4) * (1.0 - uNight) * (1.0 - uCover * 0.8);
       c += uSunCol * smoothstep(0.9993, 0.9996, s) * 3.0 * sunVis;
       c += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9994, 0.9996, m) * 1.4 + pow(m, 30.0) * 0.08) * uNight * sunVis;
+      // night sky: a faint painted milky band and the stars, fading toward the horizon, hidden by the painted cloud and overcast
+      float nightSky = uStars * smoothstep(0.02, 0.3, h) * (1.0 - ci) * (1.0 - ov);
+      vec3 mwAxis = normalize(vec3(0.35, 0.45, -0.82));
+      float band = exp(-pow(dot(d, mwAxis), 2.0) / 0.018) * smoothstep(0.35, 0.8, vfbm(sp * 1.7 + 11.0) * 0.6 + vfbm(sp * 6.0) * 0.5);
+      c += vec3(0.55, 0.6, 0.75) * band * 0.06 * nightSky;
+      c += (starLayer(d, 90.0, 0.055, 0.0014, 1.15) + starLayer(d, 48.0, 0.035, 0.0025, 1.6)) * nightSky;
       c = mix(c, cc, ci * 0.72);
       c = mix(c, mix(uCloudShade, uCloudLit, 0.35) * (1.0 - uRain * 0.25), ov * 0.8);
       gl_FragColor = vec4(c, 1.0);
@@ -104,9 +122,7 @@ function ringGeo(rx, rz, y0, y1, segN = 256) {
 }
 const RANGE_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const painted = [];
-[{ rx: 3700, rz: 4500, y1: 1900, haze: 0.72, seed: 31, base: 0.22, amp: 0.62, freq: 1.6, order: -1.4, soft: 1 },
- { rx: 3000, rz: 3900, y1: 1500, haze: 0.52, seed: 57, base: 0.2, amp: 0.6, freq: 2.3, order: -1.2 },
- { rx: 2350, rz: 3250, y1: 1100, haze: 0.34, seed: 83, base: 0.16, amp: 0.55, freq: 3.1, order: -1.0 }].forEach(L => {
+WORLD.sky.ranges.forEach(L => {
   const tex = texOf(paintRange({ seed: L.seed, base: L.base, amp: L.amp, freq: L.freq, soft: L.soft, snowLine: 0.55 + L.base }));
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { ...rangeU, ...paintU, uTex: { value: tex }, uHazeAmt: { value: L.haze }, uRainA: U.uRain, uNightA: U.uNight },
@@ -125,7 +141,7 @@ const painted = [];
   const mesh = new THREE.Mesh(ringGeo(L.rx, L.rz, -200, L.y1), m); mesh.renderOrder = L.order; mesh.frustumCulled = false; scene.add(mesh); painted.push(mesh);
 });
 {
-  const tex = texOf(paintBanks({ seed: 12 }));
+  const B = WORLD.sky.banks, tex = texOf(paintBanks({ seed: B.seed }));
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { ...rangeU, ...paintU, uTex: { value: tex }, uCover: skyU.uCover, uLit: cloudU.uLit, uShade: cloudU.uShade },
     vertexShader: RANGE_VS,
@@ -139,7 +155,7 @@ const painted = [];
         c = mix(c, uHaze, 0.45);
         gl_FragColor = vec4(c, show * min(t.a * 2.2, 1.0) * uVis);
       }` });
-  const mesh = new THREE.Mesh(ringGeo(3350, 4200, 150, 900), m); mesh.renderOrder = -1.3; mesh.frustumCulled = false; scene.add(mesh); painted.push(mesh);
+  const mesh = new THREE.Mesh(ringGeo(B.rx, B.rz, B.y0, B.y1), m); mesh.renderOrder = -1.3; mesh.frustumCulled = false; scene.add(mesh); painted.push(mesh);
 }
 const _pc = new THREE.Color();
 function updatePaintSky(dt) {

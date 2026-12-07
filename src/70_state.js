@@ -1,7 +1,7 @@
 
 /* ============================ tuning ============================ */
 // Every number that shapes how the journey feels, in one place. Needs run 0–100; rates are per game hour.
-const TUNING = {
+const TUNING_DEFAULT = {
   clock: { minutesPerSecond: 0.5, startHour: 7.5 },           // 1 real minute = 30 game minutes; a day lasts 48 real minutes
   walk: { speed: 1.9, stride: 3.0, eye: 1.65, jump: 4.2,      // metres per second
     uphillSlow: 0.9, minUphillFactor: 0.5, faintSlow: 0.45, wading: 0.55 },
@@ -17,13 +17,16 @@ const TUNING = {
     campStormWarmth: 42, campStormFood: 6, campRainWarmth: 62 },
   camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
 };
+// a world can override any of these (WORLD.tuning, same shape, only the numbers that differ)
+const mergeDeep = (a, b) => { for (const k in b || {}) a[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? mergeDeep({ ...a[k] }, b[k]) : b[k]; return a; };
+const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 
 /* ============================ game state ============================ */
 const SAVE_KEY = 'traveler.save.v1';
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
   inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
-  faint: 0, dist: 0, found: [], over: false, done: false, lastSite: 'elsmere', seen: {}, sleeping: false, started: false };
+  faint: 0, dist: 0, found: [], over: false, done: false, lastSite: WORLD.start, seen: {}, sleeping: false, started: false };
 if (params.has('t')) state.gameMin = +params.get('t') * 60;
 const EYE = TUNING.walk.eye, keys = {};
 const player = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, pitch: 0.04, onGround: true, jumpQ: false, fly: false, speed: 0 };
@@ -35,7 +38,7 @@ function placeAtSite(id) {
   player.pos.set(best[0], groundAt(best[0], best[1]), best[1]);
   player.yaw = Math.atan2(-(nxt[0] - best[0]), -(nxt[1] - best[1]));
 }
-placeAtSite('elsmere');
+placeAtSite(WORLD.start);
 if (params.has('x')) { player.pos.set(+params.get('x'), 0, +params.get('z')); player.pos.y = groundAt(player.pos.x, player.pos.z); }
 if (params.has('yaw')) player.yaw = +params.get('yaw');
 if (params.has('pitch')) player.pitch = +params.get('pitch');
@@ -71,7 +74,7 @@ function loadSave(s) {
   const today = Math.floor(state.gameMin / 1440);
   BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });
   if (s.pilgrim) { pilgrim.done = true; pilgrim.g.visible = false; }
-  if (state.found.includes('cairn') && poi.cairn) addCairnStone(poi.cairn, 0.26);
+  WORLD.discoveries.restore?.(state.found, poi);
   placeAtSite(s.site);
   if (s.pos) { player.pos.set(s.pos.x, s.pos.y, s.pos.z); player.yaw = s.pos.yaw; player.pitch = s.pos.pitch; state.faint = s.faint || 0; }
   if (s.camp) restoreCamp(s.camp);

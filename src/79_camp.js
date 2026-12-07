@@ -95,7 +95,7 @@ function toggleFollow() {
   const dx = route[i][0] - route[j][0], dz = route[i][1] - route[j][1];
   follow.dir = (-Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz) >= 0 ? 1 : -1;
   follow.site = siteHere()?.id || null; follow.on = true;
-  toast(follow.dir > 0 ? 'You follow the path north. Look around as you walk; move to take over.' : 'You follow the path back south.');
+  toast(WORLD.text.follow[follow.dir > 0 ? 0 : 1]);
 }
 function stopFollow(msg) { follow.on = false; if (msg) toast(msg); }
 function followWish(out) {

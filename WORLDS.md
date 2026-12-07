@@ -1,6 +1,6 @@
 # Worlds: implementation backlog
 
-Status: **planned, not started** (agreed with the user on 2026-12-07). Nothing here is built yet.
+Status: **Phase 0 decided and Phase 1 done (2026-12-07); Phase 2 next.**
 
 ## The idea
 
@@ -29,12 +29,13 @@ Candidate worlds, in the agreed order:
 
 ---
 
-## Phase 0: Decisions to confirm before starting
+## Phase 0: Decisions (confirmed by the user on 2026-12-07)
 
-- [ ] **How the next world is chosen.** The options are a random unwalked world, or a quiet choice on the end card ("Where will your feet take you?"). The leaning is random among unwalked worlds, with the valley always first.
-- [ ] **What carries over between journeys.** The suggestion is nothing in the inventory, only a list of walked worlds and maybe a line in the journal.
-- [ ] **Whether worlds can be replayed** once all are walked. The suggestion is yes, random among all.
-- [ ] **The goal per world.** Is it always a "shrine", or is each world's holy place different (an oasis temple, a sunken bell, a great tree, a cairn)?
+- [x] **How the next world is chosen:** the valley is always the first world. After that, the next one is always a random world that hasn't been completed yet.
+- [x] **What carries over between journeys:** nothing in the inventory. Only the list of walked worlds, and maybe a line in the journal.
+- [x] **Replaying:** yes. Once every world is walked, the next one is random among all of them.
+- [x] **The goal per world:** each world has its own holy place (e.g. an oasis temple, a sunken bell, a great tree, a cairn), not always a shrine.
+  The `WORLD` schema's `goal` therefore carries its own type, model/placement, lore and ending text.
 
 ## Phase 1: World-definition refactor (valley stays pixel-identical)
 
@@ -58,17 +59,33 @@ Where the valley is currently hard-coded:
 - `71_sound.js` / `78_ambience.js`: the ambience mix (birds, crickets, owls, water, wind)
 
 Tasks:
-- [ ] Define a `WORLD` schema. Each part below is a list of fields:
+- [x] Define a `WORLD` schema. Each part below is a list of fields:
   - **identity:** `id`, `name`, `intro`
   - **terrain:** `size`, `heightFn`, `routeFn`
   - **places:** `sites[]`, `palette`, `bands`, `vegetation`, `settlements`, `pois[]` (with lore)
   - **sky and weather:** `sky`, `weather` (the table, script and random mix), `snowLine`
   - **balance and sound:** `tuning` (overrides on top of the defaults), `ambience`
   - **ending:** `goal` (type, lore, ending text)
-- [ ] Move all valley data into `src/worlds/valley.js` (or `05_world_valley.js`, to keep the build order) and make the engine read `WORLD.*`.
-- [ ] Keep the seeded `rand()` sequence identical for the valley: the order of world generation must not change. The test suite's layout check guards this.
-- [ ] Add a world selector: a `?world=<id>` URL param for debugging (also available in `?preview`), plus `_game.world`.
-- [ ] Re-run the full suite: everything must pass with **no** new baseline.
+- [x] Move all valley data into `src/12_world_valley.js` and make the engine read `WORLD.*`.
+- [x] Keep the seeded `rand()` sequence identical for the valley: the order of world generation must not change. The test suite's layout check guards this.
+- [x] Add a world selector: a `?world=<id>` URL param for debugging (also available in `?preview`), plus `_game.world`.
+- [x] Re-run the full suite: everything must pass with **no** new baseline.
+
+**How it was built (2026-12-07):**
+- `10_core.js` (imports, params, noise helpers, the `WORLDS` registry) → `12_world_<id>.js` (one per world, registers `WORLDS.<id>`)
+  → `14_world.js` (picks `WORLD` from `?world=`, default valley; seeds `rand()` from `WORLD.seed`; generates terrain, sites, route, ponds, settlements, discovery spots).
+- World-specific code is passed as functions the engine calls at the same point as before: `route(site)`, `settle(site)` (villages, wells,
+  baskets; returns spots for its props), `buildPlaces(site, spots)` (landmarks; returns `{ animate, goal }`), `vegetation.pick`, `ground`,
+  `weather.random`, `discoveries.build/act/restore`. That keeps the `rand()` order, so the valley stays pixel-identical.
+- Site fields replace hard-coded ids: `clear` (vegetation keep-out), `ao`, `rockFloor`, `cover` (rock shelter: no rain, muffled sound), `sink`.
+- The goal is generic: `WORLD.goal` (label, sound) + `LANDMARKS.goal` (position) + `WORLD.text.arriveGoal/endTitle/endSub`.
+
+**Valley assumptions still in the engine** (fine for now; revisit when building the desert):
+- `placeAtSite` stands you on the route "north" of a site (`p[1] <= s.z`): assumes the route runs toward −z.
+- The ambience mix (`78_ambience.js`: bird songs, crickets, owl, sheep bells, `SND` levels) and the hooks for the spring, chimes and Listening
+  Stone (guarded by `poi.<id>`, so harmless in other worlds) are still engine code.
+- The colour grading of the painted ranges (`updatePaintSky`) and the house/cottage style (`cottage()` in 50_places) are shared.
+- Hints and need warnings (`75_player.js`, `72_ui.js`) are generic, but some mention bread and berries.
 
 Acceptance: the valley is byte-for-byte the same in play. Adding a world means adding one file of data plus any world-specific shader or prop code.
 

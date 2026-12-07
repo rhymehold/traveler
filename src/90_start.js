@@ -29,15 +29,14 @@ function frame(now = performance.now()) {
   if (running) updateNeeds(dtGame, dt);
   U.uPlayer.value.copy(player.pos);
   // rain turns to snow on the upper mountain (sleet in between); say so once when you climb into it while it falls
-  snowF = smooth(160, 195, player.pos.y);
-  const shelterK = siteHere()?.id === 'hollow' ? 0.15 : 1;
+  snowF = smooth(WORLD.snowLine[0], WORLD.snowLine[1], player.pos.y);
+  const shelterK = siteHere()?.cover ? 0.15 : 1;   // under a rock overhang
   rainU.uRainVis.value = W.rain * (1 - snowF) * shelterK; snowU.uSnowVis.value = W.rain * snowF * shelterK;
-  if (W.rain > 0.3 && running) { if (!snowSaid && snowF > 0.6) { snowSaid = true; toast('The rain turns to snow.'); } else if (snowSaid && snowF < 0.3) { snowSaid = false; toast('The snow turns back to rain.'); } }
-  sky.position.copy(camera.position); stars.position.copy(camera.position);
+  if (W.rain > 0.3 && running) { if (!snowSaid && snowF > 0.6) { snowSaid = true; toast(WORLD.text.snow[0]); } else if (snowSaid && snowF < 0.3) { snowSaid = false; toast(WORLD.text.snow[1]); } }
+  sky.position.copy(camera.position);
   if ((chunkT -= dt) <= 0) { chunkT = 0.3; updateChunks(); }
   if ((respawnT -= dt) <= 0) { respawnT = 5; respawnThings(); }
-  sails.rotation.z -= dt * (0.3 + W.wind * 0.8);
-  bell.rotation.x = Math.sin(t * 1.3) * 0.05 * W.wind;
+  LANDMARKS.animate?.(dt, t);
   for (const c of clouds) { c.position.x += WIND.x * dt * 3 * W.wind; c.position.z += WIND.y * dt * 3 * W.wind; if (c.position.x > 2500) c.position.x -= 5000; if (c.position.z < -2500) c.position.z += 5000; }
   if (fire.on) { const f = 0.85 + Math.sin(t * 17) * 0.08 + Math.sin(t * 29) * 0.06; fire.flames.forEach((m, i) => { m.scale.set(1, f + i * 0.05, 1); m.rotation.y = t * (1 + i); }); fire.light.intensity = 18 * f; }
   grade.uniforms.uFaint.value = state.faint; grade.uniforms.uCold.value = smooth(30, 0, state.needs.warmth) * 0.8;
@@ -59,6 +58,6 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { world: WORLD.id, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;
