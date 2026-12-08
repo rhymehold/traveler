@@ -25,7 +25,7 @@ function frame(now = performance.now()) {
   U.uGust.value.x += dt * (0.9 + 0.5 * W.wind); U.uGust.value.y += dt * (1.4 + 0.6 * W.wind);   // gust waves travel faster in stronger wind
   updatePlayer(running ? dt : 0);
   updateWeather(dtGame, running ? dt : 0);
-  updateSky(); updatePaintSky(dt);
+  updateSky(); updatePaintSky(dt); updateFx();
   if (running) updateNeeds(dtGame, dt);
   U.uPlayer.value.copy(player.pos);
   // rain turns to snow on the upper mountain (sleet in between); say so once when you climb into it while it falls

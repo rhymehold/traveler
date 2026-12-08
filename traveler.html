@@ -872,11 +872,11 @@ Object.assign(gradTex, { magFilter: THREE.LinearFilter, minFilter: THREE.LinearF
 const TOUCH = matchMedia('(pointer: coarse)').matches || params.has('touch');
 const QUALITY = params.get('q') || (() => { try { return localStorage.getItem('traveler.quality'); } catch { return null; } })() || (TOUCH ? 'low' : 'high');
 const QS = ({
-  low: { pr: 0.85, shadow: 1024, grass: 3, bloom: false, near: 170, fps: 30, paint: 2048, strokes: 0.45, soft: false },
-  medium: { pr: 1.0, shadow: 1536, grass: 2, bloom: true, near: 210, fps: 60, paint: 4096, strokes: 0.8, soft: true },
-  high: { pr: 1.5, shadow: 2048, grass: 1, bloom: true, near: 240, fps: 60, paint: 4096, strokes: 1, soft: true },
+  low: { pr: 0.85, shadow: 1024, grass: 3, bloom: false, near: 170, fps: 30, paint: 2048, strokes: 0.45, soft: false, shimmerPass: false },
+  medium: { pr: 1.0, shadow: 1536, grass: 2, bloom: true, near: 210, fps: 60, paint: 4096, strokes: 0.8, soft: true, shimmerPass: true },
+  high: { pr: 1.5, shadow: 2048, grass: 1, bloom: true, near: 240, fps: 60, paint: 4096, strokes: 1, soft: true, shimmerPass: true },
 })[QUALITY] || null;
-const Q = QS || { pr: 1.5, shadow: 2048, grass: 1, bloom: true, near: 240, fps: 60, paint: 4096, strokes: 1, soft: true };
+const Q = QS || { pr: 1.5, shadow: 2048, grass: 1, bloom: true, near: 240, fps: 60, paint: 4096, strokes: 1, soft: true, shimmerPass: true };
 
 /* ============================ renderer & shared uniforms ============================ */
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -1430,6 +1430,13 @@ const fire = { group: new THREE.Group(), on: false, until: 0, x: 0, z: 0, flames
   fire.light = new THREE.PointLight(0xffa050, 0, 16, 1.6); fire.light.position.y = 1.0; g.add(fire.light);
   g.visible = false; scene.add(g);
 }
+// Debug only (?test or ?debug, plus ?fx=1): try the desert effects in any world: full glare and shimmer, and a sandstorm weather type.
+if ((TEST || DEBUG) && params.get('fx') === '1') {
+  WORLD.sky.glare = WORLD.sky.shimmer = 1;
+  WORLD.weather.types.sandstorm ??= { cover: 0.25, rain: 0, wind: 2.2, fog: 0.1, mist: 0.35, dust: 1 };
+  WORLD.weather.msg.sandstorm ??= 'The wind lifts the sand. The world closes in around you.';
+  WORLD.weather.words = { sandstorm: 'sandstorm', ...WORLD.weather.words };
+}
 
 /* ============================ clouds ============================ */
 const cloudU = { uLit: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uSunDir: U.uSunDir, uVis: rangeU.uVis };
@@ -1553,13 +1560,96 @@ let snowF = 0, snowSaid = false;          // 0 = rain, 1 = snow (from the player
       void main(){ float a = smoothstep(0.5, 0.15, length(gl_PointCoord - 0.5)) * vA; if (a < 0.01) discard; gl_FragColor = vec4(mix(uRainCol, vec3(1.0), 0.6), a * 0.9); }` });
   const snow = new THREE.Points(g, m); snow.frustumCulled = false; scene.add(snow);
 }
+// Dust and sand in the wind (weather types with a 'dust' field): fast streaks low over the ground, and slow soft puffs. Seeded by hash, and only built if the world has dust.
+const DUST_N = 2600, PUFF_N = 700, DUST_R = 22, dustU = { uDustVis: { value: 0 }, uDustCol: { value: new THREE.Color() } };
+const HAS_DUST = Object.values(WORLD.weather.types).some(w => w.dust > 0), DUST_COL = new THREE.Color(WORLD.weather.dustCol ?? 0xc9a26a);
+if (HAS_DUST) {
+  const g = new THREE.BufferGeometry(), a = new Float32Array(DUST_N * 2 * 4);
+  for (let i = 0; i < DUST_N; i++) { const x = (hash1(i * 3.17 + 21) * 2 - 1) * DUST_R, z = (hash1(i * 1.91 + 47) * 2 - 1) * DUST_R, ph = hash1(i * 5.03 + 13); a.set([x, z, ph, 0, x, z, ph, 1], i * 8); }
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST_N * 6), 3)); g.setAttribute('aSeed', new THREE.BufferAttribute(a, 4));
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, ...dustU },
+    vertexShader: GLSL + /* glsl */`
+      uniform float uTime, uDustVis, uWindStr; uniform vec2 uWind; attribute vec4 aSeed; varying float vA;
+      void main() {
+        vec2 dir = normalize(uWind), side = vec2(-dir.y, dir.x);
+        float speed = (7.0 + aSeed.z * 9.0) * (0.4 + uWindStr * 0.5), len = 0.5 + 0.9 * fract(aSeed.z * 13.7);
+        vec2 world = cameraPosition.xz + mod(aSeed.xy + dir * uTime * speed + side * sin(uTime * 0.7 + aSeed.z * 40.0) * 0.6 - cameraPosition.xz + ${DUST_R.toFixed(1)}, ${(2 * DUST_R).toFixed(1)}) - ${DUST_R.toFixed(1)};
+        float g = hAt(world), hy = pow(fract(aSeed.z * 7.31), 2.2);
+        vec3 p = vec3(world.x, g + 0.1 + hy * 5.0 + sin(uTime * 1.3 + aSeed.z * 60.0) * 0.15, world.y);
+        if (aSeed.w > 0.5) { p.xz -= dir * len; p.y -= 0.05; }
+        vA = uDustVis * step(fract(aSeed.z * 3.71), uDustVis) * (1.0 - smoothstep(${(DUST_R * 0.5).toFixed(1)}, ${DUST_R.toFixed(1)}, length(world - cameraPosition.xz))) * (1.0 - hy * 0.6) * (aSeed.w > 0.5 ? 0.0 : 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `uniform vec3 uDustCol; varying float vA; void main(){ if (vA < 0.005) discard; gl_FragColor = vec4(uDustCol * 1.15, vA * 0.55); }` });
+  const streaks = new THREE.LineSegments(g, m); streaks.frustumCulled = false; scene.add(streaks);
+  const pg = new THREE.BufferGeometry(), pa = new Float32Array(PUFF_N * 4);
+  for (let i = 0; i < PUFF_N; i++) pa.set([(hash1(i * 2.37 + 71) * 2 - 1) * 30, (hash1(i * 4.71 + 3) * 2 - 1) * 30, hash1(i * 1.13 + 29), hash1(i * 6.29 + 17)], i * 4);
+  pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PUFF_N * 3), 3)); pg.setAttribute('aSeed', new THREE.BufferAttribute(pa, 4));
+  const pm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U, ...dustU, ...moteU },
+    vertexShader: GLSL + /* glsl */`
+      uniform float uTime, uDustVis, uWindStr, uPx; uniform vec2 uWind; attribute vec4 aSeed; varying float vA;
+      void main() {
+        vec2 dir = normalize(uWind);
+        vec2 world = cameraPosition.xz + mod(aSeed.xy + dir * uTime * (3.0 + aSeed.w * 4.0) * (0.4 + uWindStr * 0.5) - cameraPosition.xz + 30.0, 60.0) - 30.0;
+        float d = length(world - cameraPosition.xz);
+        vec3 p = vec3(world.x, hAt(world) + 0.3 + aSeed.z * aSeed.z * 7.0 + sin(uTime * 0.6 + aSeed.w * 30.0) * 0.4, world.y);
+        vA = uDustVis * step(aSeed.w, 0.2 + 0.8 * uDustVis) * smoothstep(2.0, 6.0, d) * (1.0 - smoothstep(18.0, 30.0, d));
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = min((2.0 + 3.0 * aSeed.z) * uPx / -mv.z, 220.0);
+      }`,
+    fragmentShader: `uniform vec3 uDustCol; varying float vA;
+      void main(){ float r = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, r); a *= a * vA * 0.24; if (a < 0.003) discard; gl_FragColor = vec4(uDustCol, a); }` });
+  const puffs = new THREE.Points(pg, pm); puffs.frustumCulled = false; scene.add(puffs);
+}
 
 /* ============================ post-processing ============================ */
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// Desert sun effects (per world, both off for the valley, whose passes and shader text stay unchanged):
+// heat shimmer, a slow wobble in a band just below the horizon; its own pass before bloom, or folded into the grade pass on low quality
+const SHIMMER = WORLD.sky?.shimmer > 0, GLARE = WORLD.sky?.glare > 0;
+const fxU = { uShim: { value: 0 }, uHorY: { value: 0.5 }, uAspect: { value: 1 }, uSunUv: { value: new THREE.Vector2() }, uGlare: { value: 0 }, uGlareCol: { value: new THREE.Color() } };
+const SHIMMER_GLSL = /* glsl */`
+    uniform float uShim, uHorY, uAspect;
+    vec2 shimmer(vec2 uv) {
+      float b = uHorY - uv.y, w = smoothstep(0.34, 0.015, b) * smoothstep(-0.012, 0.006, b) * uShim;
+      if (w < 0.0005) return uv;
+      float f = 1.0 / (0.03 + max(b, 0.0)), x = uv.x * uAspect;   // finer and faster ripples near the horizon (further away)
+      float n = sin(x * 140.0 + sin(uv.y * f * 9.0 - uTime * 1.6) * 2.2 + uTime * 0.35) * 0.6 + sin(x * 61.0 - uv.y * f * 5.0 + uTime * 1.1) * 0.4;
+      float m = sin(uv.y * f * 13.0 - uTime * 2.3 + sin(x * 37.0 + uTime * 0.5) * 1.8);
+      return uv + vec2(n * 0.0011, m * 0.0016) * w;
+    }`;
+let shimmerPass = null;
+if (SHIMMER && Q.shimmerPass) {
+  shimmerPass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, ...fxU },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;${SHIMMER_GLSL}
+    void main() { gl_FragColor = texture2D(tDiffuse, shimmer(vUv)); }` });
+  shimmerPass.uniforms.uShim = fxU.uShim; shimmerPass.uniforms.uHorY = fxU.uHorY; shimmerPass.uniforms.uAspect = fxU.uAspect;
+  composer.addPass(shimmerPass);
+}
+// sun glare: a soft glow at the sun and a few faint ghosts toward (and past) the screen centre, hidden where the scene in front of the sun is dark
+const GLARE_GLSL = /* glsl */`
+      if (uGlare > 0.001) {
+        vec2 sp = uSunUv, o = vec2(0.006 / uAspect, 0.006), as = vec2(uAspect, 1.0);
+        vec4 t5 = vec4(dot(texture2D(tDiffuse, sp + o).rgb, vec3(0.299, 0.587, 0.114)), dot(texture2D(tDiffuse, sp - o).rgb, vec3(0.299, 0.587, 0.114)),
+                       dot(texture2D(tDiffuse, sp + vec2(o.x, -o.y)).rgb, vec3(0.299, 0.587, 0.114)), dot(texture2D(tDiffuse, sp - vec2(o.x, -o.y)).rgb, vec3(0.299, 0.587, 0.114)));
+        float vis = smoothstep(0.62, 0.86, (dot(t5, vec4(0.25)) + dot(texture2D(tDiffuse, sp).rgb, vec3(0.299, 0.587, 0.114))) * 0.5) * uGlare;
+        float r = length((vUv - sp) * as);
+        vec3 gl = uGlareCol * (exp(-r * 9.0) * 0.32 + exp(-r * 2.6) * 0.1);
+        vec2 ax = vec2(0.5) - sp;
+        for (int i = 0; i < 4; i++) {
+          float k = i == 0 ? 0.5 : i == 1 ? 1.2 : i == 2 ? 1.5 : 2.0, s = i == 0 ? 0.045 : i == 1 ? 0.085 : i == 2 ? 0.03 : 0.13;
+          vec2 q = abs((vUv - sp - ax * k) * as); float hx = max(q.x * 0.866 + q.y * 0.5, q.y);   // soft hexagon
+          vec3 tint = i == 0 ? vec3(1.0, 0.78, 0.45) : i == 1 ? vec3(0.55, 0.8, 0.75) : i == 2 ? vec3(1.0, 0.6, 0.4) : vec3(0.7, 0.75, 1.0);
+          gl += tint * smoothstep(s, s * 0.62, hx) * (0.12 + 0.12 * smoothstep(s * 0.35, s * 0.85, hx)) * (i == 3 ? 0.7 : 1.0);
+        }
+        c = 1.0 - (1.0 - c) * (1.0 - clamp(gl * vis, 0.0, 1.0));
+      }`;
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.38, 0.6, 0.9); bloomPass.enabled = Q.bloom; composer.addPass(bloomPass);
 const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFaint: { value: 0 }, uCold: { value: 0 }, uFlash: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(innerWidth, innerHeight) }, uFaint: { value: 0 }, uCold: { value: 0 }, uFlash: { value: 0 }, ...(SHIMMER || GLARE ? fxU : {}) },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse; uniform float uTime, uFaint, uCold, uFlash; uniform vec2 uRes; varying vec2 vUv;
@@ -1578,6 +1668,13 @@ const grade = new ShaderPass({
       gl_FragColor = vec4(c, 1.0);
     }`,
 });
+if (SHIMMER || GLARE) {   // the valley never gets here, so its grade shader stays exactly as written above
+  let fs = grade.material.fragmentShader;
+  if (SHIMMER && !Q.shimmerPass) fs = fs.replace('varying vec2 vUv;', 'varying vec2 vUv;' + SHIMMER_GLSL).replace('texture2D(tDiffuse, vUv).rgb + uFlash', 'texture2D(tDiffuse, shimmer(vUv)).rgb + uFlash');
+  else fs = fs.replace('varying vec2 vUv;', 'varying vec2 vUv; uniform float uAspect;');
+  if (GLARE) fs = fs.replace('uniform vec2 uRes;', 'uniform vec2 uRes, uSunUv; uniform float uGlare; uniform vec3 uGlareCol;').replace(' + uFlash * 0.5);\n', ' + uFlash * 0.5);\n' + GLARE_GLSL + '\n');
+  grade.material.fragmentShader = fs; for (const k in fxU) grade.uniforms[k] = fxU[k];
+}
 composer.addPass(grade);
 composer.addPass(new OutputPass());
 
@@ -1592,16 +1689,16 @@ function weatherAt(min) {
   const period = Math.floor((min - SCRIPT_END) / 240), r = hash1(period), hour = (min % 1440) / 60;
   return WORLD.weather.random(r, hour, period);
 }
-const W = { ...WEATHER.clear }; let wName = 'clear', wetness = 0;
+const W = { dust: 0, ...WEATHER.clear }; let wName = 'clear', wetness = 0;
 const cA = new THREE.Color(), cB = new THREE.Color();
 const env = { top: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), sky: new THREE.Color(), gnd: new THREE.Color(), cl: new THREE.Color(), cs: new THREE.Color(), si: 0, hi: 0 };
 const sunDir = new THREE.Vector3(), lightDir = new THREE.Vector3();
 let flash = 0, nextFlash = 5, sunElev = 0, nightF = 0;
 function updateWeather(dtGame, dtReal, snap = false) {
   const n = weatherAt(state.gameMin);
-  if (n !== wName) { wName = n; if (!snap) toast(WEATHER_MSG[snowF > 0.5 ? { rain: 'snow', storm: 'blizzard' }[n] || n : n]); }
+  if (n !== wName) { wName = n; if (!snap && WEATHER_MSG[n]) toast(WEATHER_MSG[snowF > 0.5 ? { rain: 'snow', storm: 'blizzard' }[n] || n : n]); }
   const k = snap ? 1 : 1 - Math.exp(-dtGame / 35);
-  for (const f of ['cover', 'rain', 'wind', 'fog', 'mist']) W[f] += (WEATHER[n][f] - W[f]) * k;
+  for (const f of ['cover', 'rain', 'wind', 'fog', 'mist', 'dust']) W[f] += ((WEATHER[n][f] ?? 0) - W[f]) * k;
   // the ground gets wet in rain (about half an hour) and dries afterwards (an hour or two, faster in sun and wind)
   if (snap) wetness = params.has('wet') ? +params.get('wet') : W.rain > 0.2 ? 0.9 : 0;
   else wetness = clamp(wetness + dtGame / 60 * (W.rain * (1 - snowF) > 0.15 ? 2.5 * W.rain * (1 - snowF) : -(0.45 + 0.6 * (1 - W.cover) * Math.max(0, sunElev) + 0.25 * W.wind)), 0, 1);
@@ -1610,7 +1707,7 @@ function updateWeather(dtGame, dtReal, snap = false) {
 }
 function updateSky() {
   const tod = (state.gameMin % 1440) / 1440, ang = (tod - 0.25) * Math.PI * 2;
-  sunDir.set(Math.cos(ang), Math.sin(ang), 0.35).normalize();
+  sunDir.set(Math.cos(ang), Math.sin(ang), WORLD.sun?.tilt ?? 0.35).normalize();
   const e = sunElev = sunDir.y;
   let k = 0; while (k < KEYS.length - 2 && KEYS[k + 1].e < e) k++;
   const A = KEYS[k], B = KEYS[k + 1], t = clamp((e - A.e) / (B.e - A.e), 0, 1);
@@ -1622,6 +1719,11 @@ function updateSky() {
   env.top.multiplyScalar(1 - W.rain * 0.3); env.hor.multiplyScalar(1 - W.rain * 0.25);
   env.cl.multiplyScalar(1 - W.rain * 0.4); env.cs.lerp(cA.setRGB(0.25, 0.27, 0.32), W.rain * 0.6);
   env.si *= (1 - 0.7 * smooth(0.25, 1.0, W.cover)) * (1 - 0.3 * W.rain); env.hi *= 1 - 0.25 * W.rain;
+  if (W.dust > 0.001) {   // blowing sand turns the sky, the haze and the distance ochre and dims the sun
+    const l = env.hor.r * 0.3 + env.hor.g * 0.55 + env.hor.b * 0.15; cB.copy(DUST_COL).multiplyScalar(0.25 + l);
+    for (const f of ['top', 'hor', 'cl', 'cs']) env[f].lerp(cB, W.dust * 0.85);
+    env.si *= 1 - 0.55 * W.dust; env.sky.lerp(cB, W.dust * 0.4);
+  }
   nightF = 1 - smooth(-0.15, 0.02, e);
   lightDir.copy(sunDir); if (e <= -0.02) lightDir.negate();
   skyU.uTop.value.copy(env.top); skyU.uHor.value.copy(env.hor); skyU.uSunCol.value.copy(env.sun); skyU.uCover.value = W.cover;
@@ -1641,6 +1743,7 @@ function updateSky() {
   const hourNow = (state.gameMin % 1440) / 60, dawnMist = 0.42 * smooth(4.5, 5.8, hourNow) * (1 - smooth(7.0, 9.0, hourNow)) * (1 - smooth(0.7, 1.2, W.wind));
   U.uMist.value = clamp(Math.max(W.mist, dawnMist, 0.22 * wetness), 0, 0.92);
   U.uMistCol.value.copy(env.hor).lerp(env.sun, 0.22 * smooth(0, 0.3, e)).multiplyScalar(1.04);
+  if (HAS_DUST) dustU.uDustCol.value.copy(env.hor).lerp(cA.copy(DUST_COL).multiply(env.sun).multiplyScalar(0.25 + 0.3 * env.si), 0.5);
   waterU.uLight.value.copy(env.sky).multiplyScalar(env.hi / Math.PI * 0.75).add(cA.copy(env.sun).multiplyScalar(env.si / Math.PI * 0.55));
   waterU.uSkyRef.value.copy(env.hor).lerp(env.top, 0.4);
   cloudU.uLit.value.copy(env.cl); cloudU.uShade.value.copy(env.cs); cloudU.uHaze.value.copy(env.hor);
@@ -1658,8 +1761,32 @@ function updateSky() {
 function timeLabel() {
   const m = state.gameMin % 1440, hrs = m / 60, hh = Math.floor(hrs), mm = Math.floor(m % 60);
   const name = hrs < 5 ? 'night' : hrs < 7 ? 'dawn' : hrs < 11 ? 'morning' : hrs < 14 ? 'midday' : hrs < 16.5 ? 'afternoon' : hrs < 18.3 ? 'evening' : hrs < 19.5 ? 'dusk' : 'night';
-  const wx = { clear: 'clear skies', cloudy: 'clouded', rain: snowF > 0.5 ? 'snow' : 'rain', storm: snowF > 0.5 ? 'blizzard' : 'storm', mist: 'mist' }[wName];
+  const wx = WORLD.weather.words?.[wName] || { clear: 'clear skies', cloudy: 'clouded', rain: snowF > 0.5 ? 'snow' : 'rain', storm: snowF > 0.5 ? 'blizzard' : 'storm', mist: 'mist' }[wName] || wName;
   return `Day ${Math.floor(state.gameMin / 1440) + 1} · ${name} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${wx}`;
+}
+// per frame: the sun's place on screen (glare), the horizon line and the heat (shimmer), and how much dust is in the air
+const _sv = new THREE.Vector3(), _sq = new THREE.Quaternion();
+function updateFx() {
+  if (HAS_DUST) dustU.uDustVis.value = W.dust * (siteHere()?.cover ? 0.3 : 1);
+  if (!SHIMMER && !GLARE) return;
+  const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), clear = (1 - W.cover) * (1 - W.rain) * (1 - W.dust);
+  fxU.uAspect.value = camera.aspect;
+  if (SHIMMER) {
+    const heat = typeof heatF !== 'undefined' ? clamp(heatF, 0, 1) : 0;
+    fxU.uHorY.value = 0.5 - 0.5 * Math.tan(player.pitch) / tf;
+    fxU.uShim.value = WORLD.sky.shimmer * (0.35 + heat) * smooth(0.05, 0.5, sunElev) * clear;
+    if (shimmerPass) { shimmerPass.enabled = fxU.uShim.value > 0.0005; shimmerPass.uniforms.uTime.value = U.uTime.value; }
+  }
+  if (GLARE) {
+    _sv.copy(sunDir).applyQuaternion(_sq.copy(camera.quaternion).invert());
+    let g = 0;
+    if (_sv.z < -0.05) {
+      const x = _sv.x / -_sv.z / (tf * camera.aspect), y = _sv.y / -_sv.z / tf;
+      fxU.uSunUv.value.set(x * 0.5 + 0.5, y * 0.5 + 0.5);
+      g = WORLD.sky.glare * smooth(-0.01, 0.08, sunElev) * clear * smooth(1.15, 0.95, Math.max(Math.abs(x), Math.abs(y)));
+    }
+    fxU.uGlare.value = g; fxU.uGlareCol.value.copy(env.sun).lerp(cA.setRGB(1, 0.95, 0.85), 0.3);
+  }
 }
 
 /* ============================ painted sky ============================ */
@@ -3045,7 +3172,7 @@ function frame(now = performance.now()) {
   U.uGust.value.x += dt * (0.9 + 0.5 * W.wind); U.uGust.value.y += dt * (1.4 + 0.6 * W.wind);   // gust waves travel faster in stronger wind
   updatePlayer(running ? dt : 0);
   updateWeather(dtGame, running ? dt : 0);
-  updateSky(); updatePaintSky(dt);
+  updateSky(); updatePaintSky(dt); updateFx();
   if (running) updateNeeds(dtGame, dt);
   U.uPlayer.value.copy(player.pos);
   // rain turns to snow on the upper mountain (sleet in between); say so once when you climb into it while it falls
