@@ -51,35 +51,57 @@ function updatePlayer(dt) {
   camera.rotation.set(player.pitch, player.yaw, moving ? Math.sin(bobT * 0.5) * 0.004 : 0, 'YXZ');
 }
 
+/* ============================ shade ============================ */
+// How much the sun is hidden at a point (0–1): a few steps toward the sun against the collider columns (radius max(r, 0.3 h)), then a short march over the terrain
+// (ridges, canyon walls, dunes). A rock overhang (site.cover) shades fully, the tent mostly. No shade without sun.
+const SHADE_NEAR = [1, 2.5, 5, 9], SHADE_FAR = [4, 10, 22, 45];
+function shadeAt(x, z, y) {
+  if (sunElev <= 0.02) return 0;
+  if (SITES.some(s => s.cover && dist2(x, z, s.x, s.z) < s.r)) return 1;
+  const hl = Math.hypot(sunDir.x, sunDir.z), dx = sunDir.x / hl, dz = sunDir.z / hl, k = sunDir.y / hl;
+  for (const d of SHADE_NEAR) { const px = x + dx * d, pz = z + dz * d, py = y + d * k;
+    for (const c of collGrid.get(Math.floor(px / COLL) + ',' + Math.floor(pz / COLL)) || []) if (c.h && py < c.y + c.h && dist2(px, pz, c.x, c.z) < Math.max(c.r, 0.3 * c.h)) return 1; }
+  for (const d of SHADE_FAR) if (groundAt(x + dx * d, z + dz * d) > y + d * k) return 1;
+  return camp.on && dist2(x, z, camp.x, camp.z) < TUNING.camp.tentRadius ? 0.8 : 0;
+}
+
 /* ============================ needs ============================ */
 const warned = {};
+let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the grade pass; shade is smoothed, sampled every 0.3 s
 function updateNeeds(dtGame, dtReal) {
   if (!state.started && !PREVIEW) return;
-  const T = TUNING, Wm = T.warmth;
+  const T = TUNING, Wm = T.warmth, [lo, hi] = Wm.comfort;
   const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? T.strideCost : 1;
-  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev);
+  if ((shadeT -= dtReal) <= 0) { shadeT = 0.3; shadeRaw = shadeAt(player.pos.x, player.pos.z, player.pos.y + 1.2); }
+  shade += (shadeRaw - shade) * Math.min(1, dtReal * 1.5);
+  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * smooth(0.4, 0.95, sunElev);
   n.food = Math.max(0, n.food - hrs * (moving ? T.hunger.walking : T.hunger.still) * strideF);
-  n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm));
-  // warmth drifts toward a target set by the sun, altitude, getting wet, the weather, shelter and fire
-  const s = siteHere(), alt = smooth(80, 250, player.pos.y) * Wm.altitude;
-  const pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? Wm.wading : 0;
-  const weatherCold = Wm.cloud * W.cover + Wm.rain * W.rain + Wm.wind * Math.max(0, W.wind - 1);
-  let target = lerp(Wm.night, Wm.day, smooth(-0.1, 0.5, sunElev)) - alt - wet;
-  target = s ? Math.max(target, Wm.shelter) : target - weatherCold;
+  n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm) * (1 + Wm.heatThirst * heatF));
+  // warmth drifts toward a target: the air (night↔day), less the chill of altitude, wading and weather, plus the midday sun unless you are in shade;
+  // shelters and the fire pull you toward comfort
+  const s = siteHere(), pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? Wm.wading : 0;
   const inTent = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < T.camp.tentRadius;
-  if (inTent) target += weatherCold * Wm.tentShield;
-  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < T.camp.fireRadius) target = 100 - (inTent ? Wm.fireRainInTent : Wm.fireRain) * W.rain - Wm.fireWind * Math.max(0, W.wind - 1.3);
-  const diff = target - n.warmth, rate = diff > 0 ? Wm.warmUp : Wm.coolDown;
+  const weatherCold = Wm.cloud * W.cover + Wm.rain * W.rain + Wm.wind * Math.max(0, W.wind - 1), dayF = smooth(-0.1, 0.5, sunElev);
+  const chill = smooth(80, 250, player.pos.y) * Wm.altitude + wet + (s ? 0 : weatherCold * (inTent ? 1 - Wm.tentShield : 1));
+  let target = lerp(Wm.night, Wm.day, dayF) - Math.max(0, chill - Wm.dayBuffer * dayF) + midSun * (Wm.sunHeat * (1 - shade) - Wm.shadeCool * shade);
+  if (s) target = clamp(target, Wm.shelter, hi);
+  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < T.camp.fireRadius) target = Math.max(target, Math.min(hi, Wm.fire - (inTent ? Wm.fireRainInTent : Wm.fireRain) * W.rain - Wm.fireWind * Math.max(0, W.wind - 1.3)));
+  // warming into heat is slow; shedding heat is as quick as warming up
+  const diff = target - n.warmth, rate = diff > 0 ? (n.warmth >= hi ? Wm.heatUp : Wm.warmUp) : (n.warmth > hi ? Wm.warmUp : Wm.coolDown);
   n.warmth = clamp(n.warmth + Math.sign(diff) * Math.min(Math.abs(diff), rate * hrs), 0, 100);
+  heatF = clamp((n.warmth - hi) / (100 - hi), 0, 1);
   // gentle warnings
   const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
   for (const k of ['food', 'water', 'warmth']) {
     if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? `You are getting hungry. ${ctl('eat')}.` : `Your throat is dry. ${ctl('drink')}, or find water.`);
-    if (n[k] < 45 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
+    if (n[k] < lo + 5 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
     if (n[k] < 22 && !warned[k + 1]) { warned[k + 1] = true; toast(words[k][0]); } if (n[k] > 35) warned[k + 1] = false;
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
   }
-  const empty = ['warmth', 'water', 'food'].find(k => n[k] <= 0);
+  if (n.warmth > hi + 7) hint('h-heat', 'You are getting warm. Shade, or the cooler hours, will ease it.');
+  if (n.warmth > 80 && !warned.heat1) { warned.heat1 = true; toast('You are getting too hot. Find shade.'); } if (n.warmth < 74) warned.heat1 = false;
+  if (n.warmth > 93 && !warned.heat2) { warned.heat2 = true; toast('The heat is overwhelming. Get out of the sun.'); } if (n.warmth < 86) warned.heat2 = false;
+  const empty = n.warmth >= 100 ? 'heat' : ['warmth', 'water', 'food'].find(k => n[k] <= 0);
   state.faint = clamp(state.faint + (empty ? dtReal / T.faint.seconds : -dtReal / T.faint.recover), 0, 1);
   if (empty && state.faint > 0.05) hint('faint-' + empty, 'Your vision swims. You cannot go on like this for long.');
   if (state.faint >= 1 && !state.over) gameOver(empty || 'warmth');

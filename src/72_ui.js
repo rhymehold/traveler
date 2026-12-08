@@ -67,12 +67,19 @@ document.addEventListener('pointerlockchange', () => {
   pauseCard();
 });
 const needEls = ['food', 'water', 'warmth'].map(n => ({ n, el: $('n-' + n), fill: $('n-' + n).querySelector('.fill') }));
+const wMark = $('n-warmth').querySelector('.mark'), wFill = $('n-warmth').querySelector('.fill'), wZone = $('n-warmth').querySelector('.zone');
+wZone.style.left = TUNING.warmth.comfort[0] + '%'; wZone.style.width = TUNING.warmth.comfort[1] - TUNING.warmth.comfort[0] + '%';
 let hudOn = true;
 function updateHud(promptText) {
   const show = hudOn && state.started && !state.over && !state.done;
   for (const e of [hud, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
   hud.innerHTML = timeLabel() + (siteHere() ? `<br><span style="opacity:.75">${capital(siteHere().name)} · a safe place</span>` : '');
-  for (const { n, el, fill } of needEls) { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
+  for (const { n, el, fill } of needEls) if (n !== 'warmth') { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
+  // warmth: the marker sits in the comfort band when all is well; outside it a blue (cold) or red (heat) fill reaches from the band's edge to it
+  const w = state.needs.warmth, [lo, hi] = TUNING.warmth.comfort, edge = w < lo ? lo : w > hi ? hi : w;
+  wMark.style.left = w + '%'; wMark.style.background = w < lo ? '#9cc4ee' : w > hi ? '#ef7f5e' : '#fbf6e9';
+  wFill.style.left = Math.min(w, edge) + '%'; wFill.style.width = Math.abs(w - edge) + '%'; wFill.style.background = w < lo ? '#7fb0e0' : '#e8775a';
+  $('n-warmth').classList.toggle('low', w < 22 || w > 80);
   promptEl.innerHTML = promptText || '';
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);
@@ -138,7 +145,7 @@ function renderBag() {
 function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
 function gameOver(cause) {
   state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
+  const msg = { warmth: 'The cold crept in, and you could not shake it.', heat: 'The heat was too much for you.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
   fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
   endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);

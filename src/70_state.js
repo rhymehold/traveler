@@ -5,16 +5,20 @@ const TUNING_DEFAULT = {
   clock: { minutesPerSecond: 0.5, startHour: 7.5 },           // 1 real minute = 30 game minutes; a day lasts 48 real minutes
   walk: { speed: 1.9, stride: 3.0, eye: 1.65, jump: 4.2,      // metres per second
     uphillSlow: 0.9, minUphillFactor: 0.5, faintSlow: 0.45, wading: 0.55 },
-  start: { food: 75, water: 85, warmth: 80, bread: 1 },
+  start: { food: 75, water: 85, warmth: 58, bread: 1 },
   hunger: { walking: 4.5, still: 3.0 }, thirst: { walking: 7.0, still: 4.5, hotSun: 0.3 }, strideCost: 1.35,
-  warmth: { night: 30, day: 82, altitude: 35, wading: 25, cloud: 10, rain: 32, wind: 14,  // targets the body drifts toward
-    shelter: 68, tentShield: 0.6, fireRain: 30, fireRainInTent: 12, fireWind: 10, warmUp: 22, coolDown: 12 },
+  // Warmth: 0 = the cold kills you, 100 = the heat does; comfort is the band in between. The body drifts toward a target:
+  // night↔day air by sun height, minus chill (altitude, wading, cloud/rain/wind; by day the first `dayBuffer` of it is absorbed by the mild air),
+  // plus `sunHeat` in clear midday sun when not in shade (shade cools a little more). Shelters and the fire pull you toward comfort.
+  warmth: { comfort: [35, 65], night: 30, day: 60, dayBuffer: 22, altitude: 35, wading: 25, cloud: 10, rain: 32, wind: 14,
+    sunHeat: 8, shadeCool: 2, shelter: 55, tentShield: 0.6, fire: 62, fireRain: 9, fireRainInTent: 4, fireWind: 4,
+    warmUp: 22, coolDown: 12, heatUp: 6, heatThirst: 2 },
   faint: { seconds: 150, recover: 40 },                       // real seconds with an empty need before the journey ends
   food: { bread: 30, berry: 7, cookedBread: 42, cookedBerry: 10, cookWarmth: 6 },
   water: { sip: 25, sipGain: 28 },
   carry: { berries: 12, wood: 6, bread: 4 },
-  rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 78,
-    campStormWarmth: 42, campStormFood: 6, campRainWarmth: 62 },
+  rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 58,
+    campStormWarmth: 42, campStormFood: 6, campRainWarmth: 50 },
   camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
 };
 // a world can override any of these (WORLD.tuning, same shape, only the numbers that differ)
@@ -51,7 +55,7 @@ const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
 const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
   return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
-    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted };
+    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1 };
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
 function writeSuspend() {
@@ -67,7 +71,8 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', writeSuspend);
 function loadSave(s) {
-  Object.assign(state.needs, s.needs); Object.assign(state.inv, s.inv); state.gameMin = s.gameMin; state.dist = s.dist; state.lastSite = s.site; state.found = s.found || [];
+  Object.assign(state.needs, s.needs); if (!s.heat) state.needs.warmth = Math.min(state.needs.warmth, TUNING.warmth.comfort[1]);   // older saves stored warmth on the cold-only scale
+  Object.assign(state.inv, s.inv); state.gameMin = s.gameMin; state.dist = s.dist; state.lastSite = s.site; state.found = s.found || [];
   state.seen = s.seen || {};
   const today = Math.floor(state.gameMin / 1440);
   BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });

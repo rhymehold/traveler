@@ -15,7 +15,14 @@ The challenges are weather, gathering resources, and the distance between safe p
   → **Brindlemoor** (hamlet: windmill, well, bread) → **the Shrine of the Four Winds** (snowy summit, reached by a path spiralling around the mountain; ring the bell to finish).
 - Pace: walking 1.9 m/s, Shift 3.0 m/s (tiring), slower uphill. **1 real minute = 30 game minutes** (a day lasts 48 minutes). Start: day 1, 07:30.
 - Needs per game hour while walking: food −4.5, water −7 (more when striding or in hot sun); during sleep both drop at 35 %.
-  Warmth moves toward a target set by sun height, altitude, cloud/rain/storm, wading, shelter (at least 68) and fire (100).
+  Warmth moves toward a target set by sun height, altitude, cloud/rain/storm, wading, shelter and fire.
+  **Warmth is two-sided (Phase 3, engine-wide):** 0 = the cold kills you, 100 = the heat does, comfort is 35–65. Target = air (night 30 ↔ day 60 by sun height)
+  − chill (altitude, wading, weather; by day the first 22 points are absorbed, so every cold case is exactly as before) + sunHeat × clear midday sun × (1 − shade) − shadeCool × shade.
+  Shelters clamp the target into 55–65, the fire lifts it to at most 62 (less in rain/wind), and it never pushes past comfort. Heat above 65 builds slowly (heatUp 6/h) and is shed fast (22/h);
+  heat stress raises thirst (heatThirst). In the valley (sunHeat 8) only a clear midday (≈ 10–14 h) on open low ground drifts just past comfort (≈ 66–67), with no warnings. Warnings at > 72 (hint), > 80, > 93; 100 faints → "The heat was too much for you."
+  `shadeAt(x, z, y)` (75_player.js) samples 1/2.5/5/9 m toward the sun against collider columns (`addCollider(x, z, r, h)`, radius max(r, 0.3 h)) and 4–45 m of terrain; `site.cover` = 1, tent = 0.8. Sampled every 0.3 s, smoothed.
+  `heatF` (0–1, above comfort) is exposed for the grade pass. HUD: one centred warmth bar, ❄ left / ☀ right, the comfort band in the middle, a marker that drifts out (blue fill cold, red fill hot) and pulses far out.
+  Old saves (without `heat: 1`) have warmth clamped to 65 on load.
   If any need is at 0, faintness builds over about 150 real seconds and then the game is over. It recovers when the need is restored.
 - Gathering: berry bushes (E, +7 food each), firewood (E, max 6; C lights a fire with 3, lasting 3 game hours), wells and ponds (E, refill water fully),
   village bread baskets (2 loaves per day). 1 = eat (bread +30), 2 = drink from the waterskin (4 sips).
@@ -54,7 +61,7 @@ The challenges are weather, gathering resources, and the distance between safe p
   cooking is a single "cook a meal" action (no recipes or new ingredients); a camp does **not** save (only safe places do); follow-the-path is optional, and manual walking is the default.
 - **Camp** (`78_camp.js`): C / button, needs 3 wood, not inside safe places, not steep or wet. Fades out, then tent + fire + bedroll (+30 min).
   The fire warms within 7 m (less in rain and wind); the tent (5 m) halves the weather chill. At the fire: cook a meal (bread +42, berry +10, versus raw 30 / 7).
-  R at camp → sleep. A storm night leaves warmth at 42, rain at 62. The camp is packed in the morning, with **no save**.
+  R at camp → sleep. A storm night leaves warmth at 42, rain at 50 (waking warmth is otherwise clamped into comfort, at least 58). The camp is packed in the morning, with **no save**.
   Walking > 22 m away offers "pack up and travel on"; > 45 m packs automatically.
 - **Follow the path:** F / button when within 3.5 m of the route. Direction comes from where you face. Any movement input takes over; it stops on leaving the path or arriving at a safe place.
 - **Quality tiers** (`30_render.js` `Q`): low (touch default: pixel ratio 0.85, 1024 shadows, 30k grass, no bloom, 30 fps cap, 2048 px sky paintings),

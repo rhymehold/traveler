@@ -125,6 +125,35 @@ if (mode !== 'baseline') {
   ok('warmth drains at night on the summit', r < 40, `warmth ${r.toFixed(1)}`);
   await p.close();
 
+  // heat and shade: a clear noon with strong sun heats you past comfort; a tree's shadow keeps you cool; the fire never overheats you; heat can end the journey
+  // (needs are stepped directly, a game minute at a time, so the checks do not depend on the frame rate)
+  p = await page(browser, U('preview&nohud&grass=4&q=low&t=12&weather=clear'), { width: 320, height: 180 }); await ready(p);
+  const at = (hour, w, mins = 120) => ev(p, ([hour, w, mins]) => { const g = _game; g.state.gameMin = Math.floor(g.state.gameMin / 1440) * 1440 + hour * 60; g.state.needs.warmth = w;
+    for (let i = 0; i < mins; i++) { g.updateSky(); g.updateNeeds(1, 0.35); } return { w: g.state.needs.warmth, heatF: g.heatF, shade: g.shade, hi: g.TUNING.warmth.comfort[1], over: g.state.over }; }, [hour, w, mins]);
+  await ev(p, () => { const g = _game; g.TUNING.warmth.sunHeat = 40;
+    const q = g.route.find((q, i) => i > 60 && g.groundAt(q[0], q[1]) < 70 && !Object.values(g.siteById).some(s => Math.hypot(q[0] - s.x, q[1] - s.z) < s.r + 20) && g.shadeAt(q[0], q[1], g.groundAt(q[0], q[1]) + 1.2) === 0);
+    g.player.pos.set(q[0], g.groundAt(q[0], q[1]), q[1]); });
+  r = await at(12, 58);
+  ok('a clear noon in open sun (strong sun heat) heats you above comfort', r.w > 70 && r.heatF > 0 && r.shade < 0.1, JSON.stringify(r));
+  const open = r.w;
+  r = await ev(p, () => { const g = _game; g.updateSky(); const s = g.sunDir, hl = Math.hypot(s.x, s.z); let best = null;
+    for (const list of g.collGrid.values()) for (const c of list) if (!best && c.h > 5 && c.h < 12 && c.r < 0.7 && c.y < 70 && !Object.values(g.siteById).some(t => Math.hypot(c.x - t.x, c.z - t.z) < t.r + 20)) best = c;
+    const x = best.x - s.x / hl * 1.6, z = best.z - s.z / hl * 1.6; g.player.pos.set(x, g.groundAt(x, z), z); return { shade: g.shadeAt(x, z, g.groundAt(x, z) + 1.2), tree: [Math.round(best.x), Math.round(best.z), best.h.toFixed(1)] }; });
+  ok('standing in a tree\'s shadow is shade', r.shade > 0.5, JSON.stringify(r));
+  r = await at(12, 58);
+  ok('in the shade the same sun keeps you within comfort', r.shade > 0.5 && r.w <= r.hi && r.w < open, JSON.stringify({ ...r, open }));
+  await ev(p, () => { const g = _game; g.state.gameMin = Math.floor(g.state.gameMin / 1440) * 1440 + 23 * 60; g.player.pos.x += 12; g.state.inv.wood = 3; g.makeCamp(); });
+  await settle(() => _game.camp.on && !_game.state.sleeping);
+  await ev(p, () => { const g = _game; g.player.pos.x = g.fire.x + 1.2; g.player.pos.z = g.fire.z; });
+  r = await at(23, 30); const cold = r.w; r = await at(23, 64);
+  ok('the fire warms you, but never above comfort', cold > 55 && cold <= r.hi && r.w <= r.hi, JSON.stringify({ ...r, cold }));
+  await ev(p, () => { const g = _game; g.camp.on = false; g.fire.on = false; g.TUNING.warmth.sunHeat = 200; g.TUNING.faint.seconds = 2; g.player.pos.x += 30; });
+  r = await at(12, 100, 20); await p.waitForTimeout(1500);
+  r = await ev(p, () => ({ over: _game.state.over, card: document.getElementById('card')?.textContent || '' }));
+  ok('heat at 100 faints you and ends the journey', r.over && r.card.includes('The heat was too much for you.'), JSON.stringify({ over: r.over, card: r.card.slice(0, 80) }));
+  ok('no errors (heat and shade)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
+  await ev(p, () => localStorage.clear()); await p.close();
+
   // journeys: choosing the next world, ringing the goal
   p = await page(browser, U('preview&nohud&grass=4&q=low'), { width: 320, height: 180 }); await ready(p);
   r = await ev(p, () => { const n = _game.nextWorld, V = ['valley', 'desert']; return { ids: _game.WORLD_IDS, first: n([], V), second: n(['valley'], V), r0: n(['valley', 'desert'], V, 0), r1: n(['valley', 'desert'], V, 0.99), replay: n(['valley', 'valley'], ['valley']) }; });
