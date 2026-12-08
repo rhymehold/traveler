@@ -198,7 +198,13 @@
       else if (r < 0.0042) type = 'rock';
       else if (r < 0.0062 && !wall) type = 'bush';
       return type;
-    } },
+    } },   // also: types (extra VEG_TYPES this world grows), scale: { type: [min, range] }, woodFrom (types that drop firewood, default ['round'])
+    // food that grows on plants (73_actions.js), inventory keyed by id. host = vegetation type (one forage per type), chance per host plant (or (x, z) => chance);
+    // food / cookedFood per item, water (optional) per item; carry = most you can hold; perPick = [min, max]. fruit: colors [[colour, share], ...], count per plant,
+    // size = radius; y = [base, range] and r = [radius at base, inward per metre up], in host scale around the host type's anchor (default its foot); emissive (default 0x330000)
+    forage: [{ id: 'berries', host: 'bush', chance: 0.45, label: 'gather berries', name: ['berry', 'berries'], desc: 'Gathered along the way. A handful keeps you going; cooked, they do more.',
+      food: 7, cookedFood: 10, carry: 12, regrowDays: 1, perPick: [4, 6],
+      fruit: { colors: [['#c7334a', 0.75], ['#6a3a8a', 0.25]], count: 7, size: 0.11, y: [0.5, 0.9], r: [1.05, 0.35] } }],
     palette: {
       sand: [0.86, 0.80, 0.63], wet: [0.55, 0.52, 0.42], sage: [0.47, 0.63, 0.35], yg: [0.62, 0.74, 0.35],
       deep: [0.32, 0.52, 0.30], ochre: [0.82, 0.71, 0.38], dry: [0.68, 0.66, 0.42], rock: [0.60, 0.57, 0.52],
@@ -270,6 +276,7 @@
     /* ---- words ---- */
     text: {
       subtitle: 'a pilgrimage to the Shrine of the Four Winds',
+      water: 'Fill it at any well, spring or pond.',
       intro: 'The shrine sits on the mountain at the far end of the valley.<br>Walk there. Eat, drink, keep warm, and rest where it is safe.',
       setOut: ['Day 1. You leave Elsmere at first light.', 'The Shrine of the Four Winds waits on the mountain far to the north.'],
       arriveGoal: 'The Shrine of the Four Winds. The bell waits.',

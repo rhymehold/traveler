@@ -24,7 +24,7 @@ const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 /* ============================ game state ============================ */
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
-  inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
+  inv: { bread: TUNING.start.bread, ...Object.fromEntries(FORAGE.map(f => [f.id, 0])), wood: 0, skin: 100 },   // gathered food is keyed by its WORLD.forage id
   faint: 0, dist: 0, found: [], over: false, done: false, lastSite: WORLD.start, seen: {}, sleeping: false, started: false };
 if (params.has('t')) state.gameMin = +params.get('t') * 60;
 const EYE = TUNING.walk.eye, keys = {};

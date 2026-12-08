@@ -51,21 +51,22 @@ function packCamp(msg) {
   if (msg) toast(msg);
 }
 function cookMeal() {
-  const n = state.needs, v = state.inv, F = TUNING.food; let need = 100 - n.food, bread = 0, berries = 0;
+  const n = state.needs, v = state.inv, F = TUNING.food, ate = {}; let need = 100 - n.food, bread = 0;
   while (need > 4) {
-    if (v.bread > 0 && (need >= F.bread || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
-    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + F.cookedBerry); }
+    const f = FORAGE.find(f => v[f.id] > 0);
+    if (v.bread > 0 && (need >= F.bread || !f)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
+    else if (f) { v[f.id]--; ate[f.id] = (ate[f.id] || 0) + 1; n.food = Math.min(100, n.food + f.cookedFood); if (f.water) n.water = Math.min(100, n.water + f.water); }
     else break;
     need = 100 - n.food;
   }
-  if (!bread && !berries) return toast('You have nothing to cook.');
+  if (!bread && !Object.keys(ate).length) return toast('You have nothing to cook.');
   n.warmth = Math.min(100, n.warmth + F.cookWarmth); sfx('fire');
-  const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', berries ? `${berries} ${berries === 1 ? 'berry' : 'berries'}` : ''].filter(Boolean).join(' and ');
+  const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', ...FORAGE.map(f => ate[f.id] ? `${ate[f.id]} ${f.name[ate[f.id] === 1 ? 0 : 1]}` : '')].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }
 interactables.push({
   get x() { return fire.x; }, get z() { return fire.z; }, r: 0.9,
-  avail: () => camp.on && fire.on && state.needs.food < 95 && (state.inv.bread > 0 || state.inv.berries > 0),
+  avail: () => camp.on && fire.on && state.needs.food < 95 && (state.inv.bread > 0 || FORAGE.some(f => state.inv[f.id] > 0)),
   label: 'cook a meal at the fire', act: cookMeal,
 });
 const leaveCamp = { label: 'pack up your camp and travel on', act: () => packCamp('You pack up your camp and travel on.') };
