@@ -67,7 +67,7 @@ The challenges are weather, gathering resources, and the distance between safe p
 - **Not yet tested on a real phone:** performance, load time (terrain + sky painting are generated at load, so pre-baking them is the next step if it's slow), and iOS Safari behaviour.
 
 ## Saving, bag, controllers (2026-12-03)
-- **Saves:** the journey save (`traveler.save.v1`) is written only when resting at safe places. The **interruption save** (`traveler.suspend.v1`) is written on
+- **Saves:** the journey save (`traveler.save.v2` since 2026-12-08, with its world; v1 saves are migrated) is written only when resting at safe places. The **interruption save** (`traveler.suspend.v1`) is written on
   visibilitychange-hidden / pagehide, offered once as "Resume where you left off", and cleared when the game is visible again or a real save happens (so it is never a checkpoint).
   Both also store hints seen, baskets taken, pilgrim met and the cairn stone.
 - **Bag (B / bag button / controller B):** the inventory moved off the HUD into a parchment window that pauses time. Eat and drink buttons live there on touch.
@@ -149,7 +149,8 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 
 ## Ideas / next steps
 - **Worlds (2026-12-07):** a different world per journey (valley first, then a random unwalked one; desert, morass/forest, plateau; archipelago later).
-  Phase 0 decisions and Phase 1 (the `WORLD` refactor, valley pixel-identical) are done. Next: Phase 2 (journeys and saves). Full backlog in `WORLDS.md`.
+  Phase 0 decisions, Phase 1 (the `WORLD` refactor, valley pixel-identical) and Phase 2 (journeys, per-world saves, walked marks) are done.
+  Next: Phase 3, the desert. Full backlog in `WORLDS.md`.
 - Feedback from the user after playing (pace, needs balance, weather frequency).
 - People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
 - Balance passes: food may still be too easy (the start has 1 bread plus baskets).

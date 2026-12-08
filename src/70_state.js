@@ -22,7 +22,6 @@ const mergeDeep = (a, b) => { for (const k in b || {}) a[k] = b[k] && typeof b[k
 const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 
 /* ============================ game state ============================ */
-const SAVE_KEY = 'traveler.save.v1';
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
   inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
@@ -47,12 +46,11 @@ if (params.has('y')) { player.fly = true; player.pos.y += +params.get('y'); }
 //  - the journey save (SAVE_KEY): written only when resting at a safe place; "Continue from …"
 //  - the interruption save (SUSPEND_KEY): written when the app is hidden or closed, used once to resume exactly where you were.
 //    It is cleared as soon as the game is visible again or a real save is written, so it can never act as a checkpoint.
-const SUSPEND_KEY = 'traveler.suspend.v1';
-const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const dropKey = k => { try { localStorage.removeItem(k); } catch { } };
-const save = readKey(SAVE_KEY), suspended = readKey(SUSPEND_KEY);
+// saves of another world (e.g. a ?world= debug visit) are left alone and not offered
+const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
+const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
-  return { v: 1, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
+  return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
     seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted };
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }

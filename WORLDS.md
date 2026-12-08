@@ -1,6 +1,6 @@
 # Worlds: implementation backlog
 
-Status: **Phase 0 decided and Phase 1 done (2026-12-07); Phase 2 next.**
+Status: **Phases 0–2 done (2026-12-08); Phase 3 (the desert) next.**
 
 ## The idea
 
@@ -89,13 +89,19 @@ Tasks:
 
 Acceptance: the valley is byte-for-byte the same in play. Adding a world means adding one file of data plus any world-specific shader or prop code.
 
-## Phase 2: Journeys and saves
+## Phase 2: Journeys and saves (done 2026-12-08)
 
-- [ ] Saves keyed per journey: `traveler.save.v2` = `{ world, ...state }` and `traveler.walked = [ids]`. Migrate a v1 save as `valley`.
-- [ ] The interruption save (`traveler.suspend.v1`) also records the world.
-- [ ] End card after the goal: "Your journey is complete", plus a line of what's next. Then start the next journey (fresh needs and inventory).
-- [ ] The title screen shows which journey you're on, and maybe a small row of walked worlds as quiet marks (not achievements).
-- [ ] Tests: the save round-trip with the world, migration from v1, and "next world is unwalked".
+- [x] Saves keyed per journey: `traveler.save.v2` = `{ v: 2, world, ...state }` and `traveler.walked = [ids]`. A v1 save is migrated as `valley` on load.
+- [x] The interruption save (`traveler.suspend.v1`) also records the world.
+- [x] End card after the goal: "Your journey is complete", plus a line naming the next world (or, when it's the same world again,
+  "One day, perhaps, your feet will bring you back to …"). "Begin the next journey" reloads to the title of the next world, with fresh needs and inventory.
+- [x] The title screen shows "Journey N" and the walked worlds as quiet marks (✦ name), not achievements.
+- [x] Tests: save round-trip with the world, migration from v1, `nextWorld` logic, ringing the goal, the title marks.
+
+**How it works:** `14_world.js` picks the world before generating it: `?world=` → the interruption save's world → the journey save's world
+→ `traveler.next` → `nextWorld(walked)`. The pick is stored in `traveler.next`, so reloads keep it; ringing the goal appends to
+`traveler.walked` and stores the next pick. Game over deletes the save and keeps the same world. A save from another world (e.g. after a
+`?world=` debug visit) is ignored, not deleted. Until a second world exists, every journey is the valley again.
 
 ## Phase 3: The desert (the first new world)
 

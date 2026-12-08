@@ -1,6 +1,25 @@
 /* ============================ the world ============================ */
-// ?world=<id> picks a world for debugging; otherwise the valley (journeys choose later).
-const WORLD = WORLDS[params.get('world')] || WORLDS.valley;
+/* ---- journeys: which world this one takes place in ---- */
+// Storage: traveler.save.v2 = journey save { v: 2, world, ... } · traveler.suspend.v1 = interruption save (with world)
+//          traveler.walked = ids of completed journeys, in order (replays repeat) · traveler.next = world chosen for the next journey
+const SAVE_KEY = 'traveler.save.v2', SAVE_KEY_V1 = 'traveler.save.v1', SUSPEND_KEY = 'traveler.suspend.v1', WALKED_KEY = 'traveler.walked', NEXT_KEY = 'traveler.next';
+const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const writeKey = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+const dropKey = k => { try { localStorage.removeItem(k); } catch { } };
+const WORLD_IDS = Object.keys(WORLDS);
+const readWalked = () => (readKey(WALKED_KEY) || []).filter(id => typeof id === 'string');
+// The valley is always the first journey; then a random world not yet walked; once all are walked, any of them.
+function nextWorld(walked, ids = WORLD_IDS, rnd = Math.random()) {
+  if (ids.includes('valley') && !walked.includes('valley')) return 'valley';
+  const fresh = ids.filter(id => !walked.includes(id)), pool = fresh.length ? fresh : ids;
+  return pool[Math.min(pool.length - 1, Math.floor(rnd * pool.length))];
+}
+{ const v1 = readKey(SAVE_KEY_V1); if (v1 && !readKey(SAVE_KEY)) writeKey(SAVE_KEY, { ...v1, v: 2, world: 'valley' }); dropKey(SAVE_KEY_V1); }   // saves from before worlds
+const known = id => (WORLDS[id] ? id : null);
+const WORLD = WORLDS[known(params.get('world')) || known(readKey(SUSPEND_KEY)?.world ?? (readKey(SUSPEND_KEY) ? 'valley' : null))
+  || known(readKey(SAVE_KEY)?.world) || known(readKey(NEXT_KEY)) || nextWorld(readWalked())] || WORLDS.valley;
+if (!params.has('world') && !known(readKey(NEXT_KEY))) writeKey(NEXT_KEY, WORLD.id);   // so a reload doesn't pick a different world
+const journey = { get walked() { return readWalked(); }, get next() { return readKey(NEXT_KEY); }, get number() { return readWalked().length + 1; } };
 seed = WORLD.seed;
 { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
 const { x0: X0, z0: Z0, wx: WX, wz: WZ, cell: CELL } = WORLD.bounds;

@@ -21,6 +21,8 @@
   .card h1 { font-weight: normal; font-size: 3.2em; letter-spacing: .2em; margin: 0; color: #4a5a48; }
   .card h2 { font-weight: normal; font-size: 1.7em; margin: 0 0 .4em; color: #4a5a48; }
   .card .sub { font-style: italic; margin: .2em 0 1.4em; color: #8a7a5a; }
+  .card .journey { letter-spacing: .25em; text-transform: uppercase; font-size: .78em; color: #9a8a68; margin-top: -.2em; }
+  .card .walked { font-size: .8em; color: #a8987a; margin: .3em 0 0; } .card .walked span { margin: 0 .5em; white-space: nowrap; }
   .card table { margin: 0 auto; border-collapse: collapse; font-size: .92em; }
   .card td { padding: .14em .6em; text-align: left; } .card td:first-child { text-align: right; color: #7a6a4a; white-space: nowrap; }
   .card button { font: italic 1.05em "Palatino Linotype", Palatino, Georgia, serif; margin: 1.2em .4em 0; padding: .5em 1.3em; cursor: pointer;
@@ -602,8 +604,27 @@ const WORLDS = {};
   }
 }
 /* ============================ the world ============================ */
-// ?world=<id> picks a world for debugging; otherwise the valley (journeys choose later).
-const WORLD = WORLDS[params.get('world')] || WORLDS.valley;
+/* ---- journeys: which world this one takes place in ---- */
+// Storage: traveler.save.v2 = journey save { v: 2, world, ... } · traveler.suspend.v1 = interruption save (with world)
+//          traveler.walked = ids of completed journeys, in order (replays repeat) · traveler.next = world chosen for the next journey
+const SAVE_KEY = 'traveler.save.v2', SAVE_KEY_V1 = 'traveler.save.v1', SUSPEND_KEY = 'traveler.suspend.v1', WALKED_KEY = 'traveler.walked', NEXT_KEY = 'traveler.next';
+const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const writeKey = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+const dropKey = k => { try { localStorage.removeItem(k); } catch { } };
+const WORLD_IDS = Object.keys(WORLDS);
+const readWalked = () => (readKey(WALKED_KEY) || []).filter(id => typeof id === 'string');
+// The valley is always the first journey; then a random world not yet walked; once all are walked, any of them.
+function nextWorld(walked, ids = WORLD_IDS, rnd = Math.random()) {
+  if (ids.includes('valley') && !walked.includes('valley')) return 'valley';
+  const fresh = ids.filter(id => !walked.includes(id)), pool = fresh.length ? fresh : ids;
+  return pool[Math.min(pool.length - 1, Math.floor(rnd * pool.length))];
+}
+{ const v1 = readKey(SAVE_KEY_V1); if (v1 && !readKey(SAVE_KEY)) writeKey(SAVE_KEY, { ...v1, v: 2, world: 'valley' }); dropKey(SAVE_KEY_V1); }   // saves from before worlds
+const known = id => (WORLDS[id] ? id : null);
+const WORLD = WORLDS[known(params.get('world')) || known(readKey(SUSPEND_KEY)?.world ?? (readKey(SUSPEND_KEY) ? 'valley' : null))
+  || known(readKey(SAVE_KEY)?.world) || known(readKey(NEXT_KEY)) || nextWorld(readWalked())] || WORLDS.valley;
+if (!params.has('world') && !known(readKey(NEXT_KEY))) writeKey(NEXT_KEY, WORLD.id);   // so a reload doesn't pick a different world
+const journey = { get walked() { return readWalked(); }, get next() { return readKey(NEXT_KEY); }, get number() { return readWalked().length + 1; } };
 seed = WORLD.seed;
 { const p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) perm[i] = p[i & 255]; }
 const { x0: X0, z0: Z0, wx: WX, wz: WZ, cell: CELL } = WORLD.bounds;
@@ -1834,7 +1855,6 @@ const mergeDeep = (a, b) => { for (const k in b || {}) a[k] = b[k] && typeof b[k
 const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 
 /* ============================ game state ============================ */
-const SAVE_KEY = 'traveler.save.v1';
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
   inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
@@ -1859,12 +1879,11 @@ if (params.has('y')) { player.fly = true; player.pos.y += +params.get('y'); }
 //  - the journey save (SAVE_KEY): written only when resting at a safe place; "Continue from …"
 //  - the interruption save (SUSPEND_KEY): written when the app is hidden or closed, used once to resume exactly where you were.
 //    It is cleared as soon as the game is visible again or a real save is written, so it can never act as a checkpoint.
-const SUSPEND_KEY = 'traveler.suspend.v1';
-const readKey = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const dropKey = k => { try { localStorage.removeItem(k); } catch { } };
-const save = readKey(SAVE_KEY), suspended = readKey(SUSPEND_KEY);
+// saves of another world (e.g. a ?world= debug visit) are left alone and not offered
+const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
+const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
-  return { v: 1, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
+  return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
     seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted };
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
@@ -1999,7 +2018,8 @@ function pauseCard() {
 }
 function titleCard() {
   const cont = suspended ? `<button id="b-cont">Resume where you left off</button>` : save ? `<button id="b-cont">Continue from ${siteById[save.site].name}</button>` : '';
-  showCard(`<h1>TRAVELER</h1><div class="sub">${WORLD.text.subtitle}</div>
+  const walked = journey.walked, marks = walked.length ? `<div class="walked">${[...new Set(walked)].filter(id => WORLDS[id]).map(id => `<span>✦ ${WORLDS[id].name}</span>`).join(' ')}</div>` : '';
+  showCard(`<h1>TRAVELER</h1><div class="journey">Journey ${journey.number}</div>${marks}<div class="sub">${WORLD.text.subtitle}</div>
     <p style="font-style:italic;color:#6a5f4a">${WORLD.text.intro}</p>
     ${CONTROLS}<div>${cont}<button id="b-new" class="${cont ? 'alt' : ''}">${cont ? 'Begin anew' : 'Begin the journey'}</button></div>${qualityRow()}`);
   bindQuality();
@@ -2098,8 +2118,12 @@ function gameOver(cause) {
 }
 function finish() {
   state.done = true; sfx(WORLD.goal.sound); dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
+  const walked = [...journey.walked, WORLD.id]; writeKey(WALKED_KEY, walked);
+  const next = nextWorld(walked); writeKey(NEXT_KEY, next);
+  const onward = next === WORLD.id ? `One day, perhaps, your feet will bring you back to ${WORLDS[next].name}.` : `Your next journey will take you to ${WORLDS[next].name}.`;
   setTimeout(() => endCard(`<h2>${WORLD.text.endTitle}</h2><div class="sub">${WORLD.text.endSub}</div>
-    <p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin a new journey</button>`), 2500);
+    <p>Your journey is complete.<br>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked · ${state.found.length} of ${POIS.length} discoveries</p>
+    <p style="font-style:italic;color:#6a5f4a">${onward}</p><button id="b-stay">Stay a while</button><button id="b-again" class="alt">Begin the next journey</button>`), 2500);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); $('b-stay').onclick = () => { lock(); hideCard(); }; }, 3200);
 }
 
@@ -3057,7 +3081,7 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { world: WORLD.id, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { world: WORLD.id, WORLD_IDS, nextWorld, journey, finish, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
 frame();
 if (!STILL) window._ready = true;
 </script>

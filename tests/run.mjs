@@ -76,8 +76,10 @@ if (mode !== 'baseline') {
   ok('discovery rewards (loaf, firewood)', r.bread === 1 && r.wood === 2, JSON.stringify(r));
   await ev(p, () => { const g = _game; g.placeAtSite('oldtree'); g.state.gameMin = 20 * 60; g.rest(); });
   await settle(() => !_game.state.sleeping);
-  r = await ev(p, () => { const g = _game; return { hour: (g.state.gameMin % 1440) / 60, last: g.state.lastSite, saved: !!localStorage.getItem('traveler.save.v1') }; });
+  r = await ev(p, () => { const g = _game; return { hour: (g.state.gameMin % 1440) / 60, last: g.state.lastSite, saved: !!localStorage.getItem('traveler.save.v2') }; });
   ok('rest at a safe place: sleep to 06:30 and save', r.hour >= 6.5 && r.hour < 6.6 && r.last === 'oldtree' && r.saved, JSON.stringify(r));
+  r = await ev(p, () => { const s = JSON.parse(localStorage.getItem('traveler.save.v2') || '{}'); return { v: s.v, world: s.world, site: s.site, v1: !!localStorage.getItem('traveler.save.v1') }; });
+  ok('the rest save records the world (v2, valley, no v1)', r.v === 2 && r.world === 'valley' && r.site === 'oldtree' && !r.v1, JSON.stringify(r));
   // camp
   await ev(p, () => { const g = _game; localStorage.clear(); g.player.pos.set(60, 30, 900); g.state.inv.wood = 0; g.makeCamp(); });
   r = await ev(p, () => _game.camp.on); ok('no camp without firewood', r === false);
@@ -91,7 +93,7 @@ if (mode !== 'baseline') {
   ok('walking away offers to pack up', r === 'pack up your camp and travel on', r);
   await ev(p, () => { const g = _game; g.player.pos.x = g.camp.x + 2; g.findInteract(); g.rest(); });
   await settle(() => !_game.state.sleeping);
-  r = await ev(p, () => { const g = _game; return { on: g.camp.on, hour: (g.state.gameMin % 1440) / 60, saved: !!localStorage.getItem('traveler.save.v1') }; });
+  r = await ev(p, () => { const g = _game; return { on: g.camp.on, hour: (g.state.gameMin % 1440) / 60, saved: !!localStorage.getItem('traveler.save.v2') }; });
   ok('sleep at camp: morning, camp packed, no save', !r.on && r.hour >= 6.5 && r.hour < 6.6 && !r.saved, JSON.stringify(r));
   await ev(p, () => { const g = _game; g.state.inv.wood = 3; g.makeCamp(); });
   await settle(() => _game.camp.on && !_game.state.sleeping);
@@ -123,6 +125,20 @@ if (mode !== 'baseline') {
   ok('warmth drains at night on the summit', r < 40, `warmth ${r.toFixed(1)}`);
   await p.close();
 
+  // journeys: choosing the next world, ringing the goal
+  p = await page(browser, U('preview&nohud&grass=4&q=low'), { width: 320, height: 180 }); await ready(p);
+  r = await ev(p, () => { const n = _game.nextWorld, V = ['valley', 'desert']; return { ids: _game.WORLD_IDS, first: n([], V), second: n(['valley'], V), r0: n(['valley', 'desert'], V, 0), r1: n(['valley', 'desert'], V, 0.99), replay: n(['valley', 'valley'], ['valley']) }; });
+  ok('nextWorld: valley first, then an unwalked world, then any world', r.first === 'valley' && r.second === 'desert' && ['valley', 'desert'].includes(r.r0) && ['valley', 'desert'].includes(r.r1) && r.replay === 'valley' && r.ids.includes('valley'), JSON.stringify(r));
+  r = await ev(p, () => { localStorage.clear(); const j = _game.journey; return { walked: j.walked, number: j.number }; });
+  ok('a fresh journey is Journey 1 with nothing walked', r.walked.length === 0 && r.number === 1, JSON.stringify(r));
+  r = await ev(p, () => { const g = _game; localStorage.setItem('traveler.save.v2', JSON.stringify({ v: 2, world: 'valley', site: 'oldtree' })); localStorage.setItem('traveler.suspend.v1', '{}'); g.finish();
+    let next = null; try { next = JSON.parse(localStorage.getItem('traveler.next')); } catch {} return { walked: JSON.parse(localStorage.getItem('traveler.walked') || '[]'), next, ids: g.WORLD_IDS, save: !!localStorage.getItem('traveler.save.v2'), sus: !!localStorage.getItem('traveler.suspend.v1'), number: g.journey.number }; });
+  ok('ringing the goal records the world, picks the next and clears the saves', r.walked.length === 1 && r.walked[0] === 'valley' && r.ids.includes(r.next) && !r.save && !r.sus && r.number === 2, JSON.stringify(r));
+  await p.waitForFunction(() => /Your journey is complete/.test(document.getElementById('card')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+  r = await ev(p, () => document.getElementById('card')?.textContent || ''); ok('the end card says the journey is complete and names the next world', r.includes('Your journey is complete') && r.includes('the Valley'), r.slice(0, 120));
+  ok('no errors (journeys)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
+  await ev(p, () => localStorage.clear()); await p.close();
+
   // controller, title → bag → map → pause (polled step by step)
   p = await page(browser, U('debug&q=low&grass=4'), { width: 1024, height: 640, init: () => {
     const gp = { id: 'test pad', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
@@ -146,7 +162,7 @@ if (mode !== 'baseline') {
   await ev(p, () => { const g = _game; g.player.pos.set(150, 30, 900); g.player.yaw = 1.2; g.state.inv.wood = 3; g.state.inv.berries = 5; g.makeCamp(); });
   await settle(() => _game.camp.on && !_game.state.sleeping);
   await ev(p, () => window.dispatchEvent(new Event('pagehide')));
-  r = await ev(p, () => !!localStorage.getItem('traveler.suspend.v1')); ok('closing the app writes the interruption save', r);
+  r = await ev(p, () => { try { return JSON.parse(localStorage.getItem('traveler.suspend.v1')); } catch { return null; } }); ok('closing the app writes the interruption save (in the valley)', !!r && r.world === 'valley', JSON.stringify(r)?.slice(0, 80));
   await settle(() => _game.samples.length >= 15, 90000);
   r = await ev(p, () => _game.samples.length); ok('all 15 recordings load', r === 15, `${r} loaded`);
   ok('no errors (controller, sound)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
@@ -156,6 +172,19 @@ if (mode !== 'baseline') {
   r = await ev(p, () => { const g = _game; return { x: Math.round(g.player.pos.x), z: Math.round(g.player.pos.z), camp: g.camp.on, berries: g.state.inv.berries, left: !!localStorage.getItem('traveler.suspend.v1') }; });
   ok('resume restores position, camp and inventory; the interruption save is used up', r.x === 150 && r.z === 900 && r.camp && r.berries === 5 && !r.left, JSON.stringify(r));
   await p.close();
+
+  // old saves carry over; the title counts journeys
+  p = await page(browser, U('debug&q=low&grass=4'), { width: 320, height: 180 }); await p.waitForSelector('#b-new', { timeout: 240000 });
+  await ev(p, () => { localStorage.clear(); localStorage.setItem('traveler.save.v1', JSON.stringify({ v: 1, gameMin: 1800, needs: { food: 60, water: 60, warmth: 70 }, inv: { bread: 1, berries: 2, wood: 0, skin: 80 }, dist: 900, site: 'oldtree', found: [], seen: {}, baskets: [-1, -1], pilgrim: false })); });
+  await p.goto(U('debug&q=low&grass=4')); await p.waitForSelector('#b-cont', { timeout: 240000 }).catch(() => {});
+  r = await ev(p, () => { const s = JSON.parse(localStorage.getItem('traveler.save.v2') || '{}'); return { btn: document.getElementById('b-cont')?.textContent, v: s.v, world: s.world, site: s.site, v1: !!localStorage.getItem('traveler.save.v1') }; });
+  ok('a v1 save migrates to v2 in the valley', r.btn === 'Continue from the Old Tree' && r.v === 2 && r.world === 'valley' && r.site === 'oldtree' && !r.v1, JSON.stringify(r));
+  await ev(p, () => { localStorage.clear(); localStorage.setItem('traveler.walked', '["valley"]'); });
+  await p.goto(U('debug&q=low&grass=4')); await p.waitForSelector('#b-new', { timeout: 240000 });
+  r = await ev(p, () => ({ card: document.getElementById('card')?.textContent || '', walked: !!document.querySelector('#card .walked, .walked'), world: _game.world }));
+  ok('the title shows "Journey 2" and the walked worlds', r.card.includes('Journey 2') && r.walked && r.world === 'valley', JSON.stringify({ ...r, card: r.card.slice(0, 120) }));
+  ok('no errors (migration, title)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
+  await ev(p, () => localStorage.clear()); await p.close();
 }
 
 await browser.close(); srv.close();
