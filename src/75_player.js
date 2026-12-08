@@ -38,7 +38,7 @@ function updatePlayer(dt) {
     const step = Math.hypot(player.pos.x - ox, player.pos.z - oz), g1 = groundAt(player.pos.x, player.pos.z);
     if (step > 1e-5 && (g1 - g0) / step > 1.0 && g1 > player.pos.y + 0.25) { player.pos.x = ox; player.pos.z = oz; player.vel.x *= 0.3; player.vel.z *= 0.3; }
     collide(player.pos);
-    player.pos.x = clamp(player.pos.x, X0 + 25, X0 + WX - 25); player.pos.z = clamp(player.pos.z, Z0 + 25, Z0 + WZ - 25);
+    if (!ENDLESS) { player.pos.x = clamp(player.pos.x, X0 + 25, X0 + WX - 25); player.pos.z = clamp(player.pos.z, Z0 + 25, Z0 + WZ - 25); }   // endless worlds have no wall
     player.pos.y += player.vel.y * dt;
     const g = groundAt(player.pos.x, player.pos.z);
     if (player.pos.y <= g) { player.pos.y = g; player.vel.y = Math.max(0, player.vel.y); player.onGround = true; } else player.onGround = player.pos.y - g < 0.05;

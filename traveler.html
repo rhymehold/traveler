@@ -600,6 +600,58 @@ const WORLDS = {};
     st.castShadow = true; p.group.add(st);
   }
 }
+/* ============================ world: sand test (temporary, only with ?world=sandtest) ============================ */
+// A small flat-ish patch of sand whose dunes blend into WORLD.endless at the bounds: for testing the endless sand. Not a journey.
+if (params.get('world') === 'sandtest') {
+  // wind-aligned dunes from sines only, so JS and GLSL agree: ridged crests across the wind, slowly bending, on broad swells
+  const dunes = (x, z) => {
+    const a = x * 0.91 - z * 0.41, b = x * 0.41 + z * 0.91;
+    const u = a * 0.05 + Math.sin(b * 0.0093) * 1.6 + Math.sin(a * 0.0061 + b * 0.0047) * 2.2, r = 0.5 + 0.5 * Math.sin(u + 0.7 * Math.sin(u));
+    const big = Math.sin(a * 0.0042 + 1.3) * Math.sin(b * 0.0057 + 0.4);
+    return 6 + 13 * r * r * r * (0.6 + 0.4 * big) + 9 * big + 1.5 * Math.sin(b * 0.021 + Math.sin(a * 0.017) * 1.5);
+  };
+  const DUNES_GLSL = /* glsl */`
+float outerHeight(vec2 p) {
+  float a = p.x * 0.91 - p.y * 0.41, b = p.x * 0.41 + p.y * 0.91;
+  float u = a * 0.05 + sin(b * 0.0093) * 1.6 + sin(a * 0.0061 + b * 0.0047) * 2.2, r = 0.5 + 0.5 * sin(u + 0.7 * sin(u));
+  float big = sin(a * 0.0042 + 1.3) * sin(b * 0.0057 + 0.4);
+  return 6.0 + 13.0 * r * r * r * (0.6 + 0.4 * big) + 9.0 * big + 1.5 * sin(b * 0.021 + sin(a * 0.017) * 1.5);
+}`;
+  const SAND = [0.86, 0.76, 0.56], V = WORLDS.valley;
+  WORLDS.sandtest = {
+    id: 'sandtest', name: 'the Sand Test', seed: 424242,
+    bounds: { x0: -300, z0: -300, wx: 600, wz: 600, cell: 2.5 },
+    centre: z => 0,
+    baseHeight: (x, z) => lerp(4 + dunes(x, z) * 0.2, dunes(x, z), smooth(170, 290, Math.max(Math.abs(x), Math.abs(z)))),   // exactly the dunes at the bounds
+    endless: { height: dunes, glsl: DUNES_GLSL, sand: SAND },
+    sites: [
+      { id: 'camp', name: 'the Sand Camp', kind: 'wild', z: 150, off: 0, r: 12, flat: 18 },
+      { id: 'stone', name: 'the Standing Stone', kind: 'goal', z: -150, off: 0, r: 10, flat: 14 },
+    ],
+    start: 'camp',
+    goal: { label: 'touch the stone', sound: 'bell' },
+    route: site => makePath(site.camp, site.stone, 0, 0, 1.3),
+    ponds: [],
+    settle: () => ({}),
+    pois: [],
+    buildPlaces(site) {
+      const S = site.stone, st = menhir(1.4, 4.5, 0.9, 3.3); st.position.set(S.x, groundAt(S.x, S.z) - 0.3, S.z); scene.add(shadowed(st)); addCollider(S.x, S.z, 1.0);
+      return { goal: { x: S.x, z: S.z, r: 2.2 } };
+    },
+    forest: () => 0,
+    vegetation: { tries: 0, maxH: 999, maxSlope: 1, pick: () => null },
+    palette: { ...V.palette, sand: SAND, dirt: [0.78, 0.68, 0.5], yard: SAND },
+    ground: () => ({ c: SAND, tall: 0, rk: 0, sn: 0 }),
+    sky: V.sky,
+    mistFloor: '-100.0',
+    snowLine: [1e4, 2e4],
+    weather: V.weather,
+    tuning: {},
+    flocks: [],
+    text: { ...V.text, subtitle: 'a test of the endless sand', intro: 'Sand, and more sand.', setOut: ['You set out.'], arriveGoal: 'The stone.', endTitle: 'The stone', endSub: 'You reached the stone.' },
+    discoveries: { lore: {}, build: {}, act: {} },
+  };
+}
 /* ============================ the world ============================ */
 /* ---- journeys: which world this one takes place in ---- */
 // Storage: traveler.save.v2 = journey save { v: 2, world, ... } · traveler.suspend.v1 = interruption save (with world)
@@ -627,6 +679,8 @@ seed = WORLD.seed;
 const { x0: X0, z0: Z0, wx: WX, wz: WZ, cell: CELL } = WORLD.bounds;
 const NX = WX / CELL + 1, NZ = WZ / CELL + 1;
 const cxz = WORLD.centre, baseHeight = WORLD.baseHeight;
+// Endless worlds (WORLD.endless): past the bounds the ground blends over EDGE_BAND into endless.height and goes on forever (outer sand in 32_sand.js)
+const ENDLESS = WORLD.endless || null, EDGE_BAND = 6 * CELL, edgeOut = (x, z) => Math.max(X0 - x, x - X0 - WX, Z0 - z, z - Z0 - WZ);   // > 0 outside the bounds
 
 // Safe places along the way
 const SITES = WORLD.sites.map(s => ({ ...s }));
@@ -693,7 +747,8 @@ for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) H[iz * NX + ix] 
 function groundAt(x, z) {
   const fx = clamp((x - X0) / CELL, 0, NX - 1.001), fz = clamp((z - Z0) / CELL, 0, NZ - 1.001);
   const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * NX + ix;
-  return lerp(lerp(H[i], H[i + 1], tx), lerp(H[i + NX], H[i + NX + 1], tx), tz);
+  const g = lerp(lerp(H[i], H[i + 1], tx), lerp(H[i + NX], H[i + NX + 1], tx), tz); if (!ENDLESS) return g;
+  const e = edgeOut(x, z); return e <= 0 ? g : lerp(g, ENDLESS.height(x, z), smooth(0, EDGE_BAND, e));
 }
 function slopeAt(x, z) { const e = 2; return Math.hypot(groundAt(x + e, z) - groundAt(x - e, z), groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e); }
 const pondAt = (x, z, k = 1) => PONDS.find(p => dist2(x, z, p.x, p.z) < p.r * k);
@@ -927,10 +982,15 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 float vfbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s; }
 `;
+// endless worlds: outside the grid the ground blends into the world's outerHeight (same as groundAt in 14_world.js)
+const ENDLESS_GLSL = ENDLESS && `
+${ENDLESS.glsl}
+float edgeOut(vec2 p) { vec2 d = max(WO - p, p - WO - (WN - 1.0) * WC); return max(d.x, d.y); }
+float hAt(vec2 p) { float e = edgeOut(p), g = gridH(p); return e <= 0.0 ? g : mix(g, outerHeight(p), smoothstep(0.0, ${EDGE_BAND.toFixed(3)}, e)); }`;
 const GLSL = /* glsl */`
 uniform sampler2D uHeight;
 const vec2 WO = vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)}); const float WC = ${CELL.toFixed(3)}; const vec2 WN = vec2(${NX.toFixed(1)}, ${NZ.toFixed(1)});
-float hAt(vec2 p) {
+float ${ENDLESS ? 'gridH' : 'hAt'}(vec2 p) {
   vec2 f = clamp((p - WO) / WC, vec2(0.0), WN - 1.001);
   ivec2 i = ivec2(floor(f)); vec2 t = fract(f);
   float a = texelFetch(uHeight, i, 0).r, b = texelFetch(uHeight, i + ivec2(1, 0), 0).r;
@@ -939,7 +999,7 @@ float hAt(vec2 p) {
 }
 vec2 uvAt(vec2 p) { return ((p - WO) / WC + 0.5) / WN; }
 ${NOISE_GLSL}
-float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }
+float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }${ENDLESS ? ENDLESS_GLSL : ''}
 ${GUST_GLSL}
 ${CLOUD_GLSL}
 `;
@@ -1142,7 +1202,7 @@ const grass = (() => {
         vec4 gc = texture(uColor, uvAt(world));
         float dist = length(world - uPlayer.xz);
         float fadeOut = 1.0 - smoothstep(uRadius * 0.55, uRadius * 0.97, dist);
-        float tall = gc.a;
+        float tall = gc.a${ENDLESS ? ' * step(edgeOut(world), 0.0)' : ''};
         float h = (0.3 + 0.85 * tall) * (0.65 + 0.7 * r) * fadeOut * step(0.12, tall);
         float t = position.y;
         float ang = r * 6.2831 * 7.0; vec2 side = vec2(cos(ang), sin(ang));
@@ -1185,6 +1245,60 @@ const grass = (() => {
   });
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; scene.add(mesh);
   return g;
+})();
+/* ============================ endless sand (only for worlds with WORLD.endless) ============================ */
+// Past the bounds the ground goes on forever as repeating dunes (WORLD.endless.height / outerHeight in GLSL). Three nested flat grids follow the camera,
+// snapped to their cell size so vertices don't swim, and are displaced by hAt in the vertex shader: fine near you, coarser out to the painted ranges,
+// each with a hole where the finer one is. All are toon-lit like the terrain (patchToon: cloud shadows, wetness, fog) and discard inside the bounds, with a little overlap.
+const SAND = ENDLESS && (() => {
+  const OVER = 2.5, sandCol = new THREE.Color().setRGB(...ENDLESS.sand, THREE.SRGBColorSpace), meshes = [];
+  const BOUNDS = `const vec2 SB0 = vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)}), SB1 = vec2(${(X0 + WX).toFixed(1)}, ${(Z0 + WZ).toFixed(1)});\n`;
+  const level = (cell, n, inner, innerCell, drop) => {
+    const g = new THREE.PlaneGeometry(cell * n, cell * n, n, n).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshToonMaterial({ color: sandCol, gradientMap: gradTex }), uC = { value: new THREE.Vector2() };
+    mat.onBeforeCompile = sh => {
+      patchToon(sh); sh.uniforms.uHeight = U.uHeight; sh.uniforms.uSandC = uC;
+      sh.vertexShader = GLSL + BOUNDS + 'varying vec3 vSW;\n' + sh.vertexShader
+        .replace('#include <beginnormal_vertex>', `vec2 sw = (modelMatrix * vec4(position, 1.0)).xz; const float E = ${(cell * 0.75).toFixed(3)};
+  vec2 sd0 = max(SB0 - sw, sw - SB1); float sh0 = hAt(sw) - ${drop.toFixed(2)} - 0.25 * clamp(-max(sd0.x, sd0.y) / ${OVER.toFixed(2)}, 0.0, 1.0);   // tucked under the terrain where they overlap
+  vec3 objectNormal = normalize(vec3(hAt(sw - vec2(E, 0.0)) - hAt(sw + vec2(E, 0.0)), 2.0 * E, hAt(sw - vec2(0.0, E)) - hAt(sw + vec2(0.0, E))));`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.y = sh0; vSW = vec3(sw.x, sh0, sw.y);');
+      sh.fragmentShader = BOUNDS + 'uniform vec2 uSandC;\nvarying vec3 vSW;\n' + sh.fragmentShader
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  vec2 sd = max(SB0 - vSW.xz, vSW.xz - SB1); float sEdge = max(sd.x, sd.y);
+  if (sEdge < -${OVER.toFixed(2)}) discard;${inner ? `
+  vec2 ci = abs(vSW.xz - uSandC); if (max(ci.x, ci.y) < ${inner.toFixed(1)}) discard;` : ''}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {   // wind ripples across the wind, and broad tonal drifts; faded in from the seam so the edge of the world's own ground doesn't show
+    vec2 p = vSW.xz, wd = normalize(uWind + vec2(1e-4)), pp = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
+    float k = smoothstep(0.0, 30.0, sEdge);
+    float ph = pp.x * 2.6 + vnoise(pp * vec2(0.04, 0.09)) * 9.0 + vnoise(pp * vec2(0.2, 0.5)) * 1.2, fw = fwidth(ph);
+    float rip = (smoothstep(-0.2, 0.7, sin(ph)) - 0.5) * (1.0 - smoothstep(0.5, 1.4, fw)) * smoothstep(0.2, 0.55, vnoise(p * 0.05 + 9.0));
+    float ph2 = pp.x * 0.7 + vnoise(pp * vec2(0.015, 0.035)) * 8.0, fw2 = fwidth(ph2);
+    rip += (smoothstep(0.3, 0.95, sin(ph2)) - 0.4) * 0.6 * (1.0 - smoothstep(0.5, 1.4, fw2));
+    float tone = (vnoise(p * 0.012) - 0.5) * 0.12 + (vnoise(p * 0.06 + 3.0) - 0.5) * 0.06;
+    diffuseColor.rgb *= 1.0 + (rip * 0.09 + tone) * k;
+  }`);
+    };
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 1;   // after the terrain, so most of what it hides is depth-rejected
+    if (!inner) {   // the fine grid casts dune shadows too (the shadow camera only covers ±80 m around you)
+      m.castShadow = true; m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      m.customDepthMaterial.onBeforeCompile = sh => {   // inside the bounds the terrain casts its own shadows
+        sh.uniforms.uHeight = U.uHeight; sh.vertexShader = GLSL + 'varying vec2 vSW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSW = (modelMatrix * vec4(position, 1.0)).xz; transformed.y = hAt(vSW);');
+        sh.fragmentShader = BOUNDS + 'varying vec2 vSW;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  vec2 sd = max(SB0 - vSW, vSW - SB1); if (max(sd.x, sd.y) < 0.0) discard;');
+      };
+    }
+    m.onBeforeRender = () => {   // follow the camera (also in the shadow pass, whose camera is the sun), snapped to the cell
+      const cam = camera;
+      m.position.set(Math.round(cam.position.x / cell) * cell, 0, Math.round(cam.position.z / cell) * cell); m.updateMatrixWorld();
+      if (inner) uC.value.set(Math.round(cam.position.x / innerCell) * innerCell, Math.round(cam.position.z / innerCell) * innerCell);
+    };
+    scene.add(m); meshes.push(m);
+  };
+  level(2, 180, 0, 0, 0);               // fine: ±180 m, as fine as the terrain so dune crests cast clean shadows
+  level(8, 220, 165, 2, 0.15);          // ±880 m; each coarser level sits a little lower, so where it overlaps the finer one it doesn't fight
+  level(32, 260, 850, 8, 0.6);          // ±4160 m, out under the painted ranges
+  return meshes;
 })();
 
 /* ============================ soft blob geometry & materials ============================ */
@@ -1827,6 +1941,10 @@ function updatePaintSky(dt) {
   paintU.uBody.value.copy(env.top).lerp(_pc.set(0x46566e), 0.55).multiplyScalar(1 - nightF * 0.65);
   paintU.uSnowC.value.copy(env.sun).lerp(_pc.set(0xffffff), 0.55).multiplyScalar(0.35 + 0.65 * day).lerp(_pc.set(0x6a7aa8), nightF * 0.8);
   paintU.uBankOff.value += dt * 0.0004 * W.wind;
+  if (ENDLESS) {   // endless worlds: the ranges and banks keep partial parallax near the world, but come along (at most RING_LAG behind) when you wander off
+    const RING_LAG = 450, ox = camera.position.x * 0.15, oz = camera.position.z * 0.15, k = Math.min(1, RING_LAG / (Math.hypot(ox, oz) || 1));
+    for (const m of painted) m.position.set(camera.position.x - ox * k, 0, camera.position.z - oz * k);
+  }
 }
 
 /* ============================ tuning ============================ */
@@ -2078,7 +2196,13 @@ function drawMap() {
     ctx.strokeText(label, tx(s.x) + (right ? 16 : -16), tz(s.z)); ctx.fillStyle = '#3d3a33'; ctx.fillText(label, tx(s.x) + (right ? 16 : -16), tz(s.z));
   }
   drawFoundPois(ctx, tx, tz);
-  ctx.save(); ctx.translate(tx(player.pos.x), tz(player.pos.z)); ctx.rotate(-player.yaw);
+  const beyond = edgeOut(player.pos.x, player.pos.z) > 0, ax = beyond ? clamp(tx(player.pos.x), 22, mapCanvas.width - 22) : tx(player.pos.x), az = beyond ? clamp(tz(player.pos.z), 22, mapCanvas.height - 22) : tz(player.pos.z);
+  if (beyond) {   // endless worlds: pinned to the edge, with a note
+    const nx = clamp(ax, 190, mapCanvas.width - 190), nz = az + (az > mapCanvas.height / 2 ? -44 : 44);
+    ctx.font = 'italic 26px Palatino Linotype, Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(251,246,233,.85)';
+    ctx.strokeText('beyond the edge of your map', nx, nz); ctx.fillStyle = '#5a4a35'; ctx.fillText('beyond the edge of your map', nx, nz);
+  }
+  ctx.save(); ctx.translate(ax, az); ctx.rotate(-player.yaw);
   ctx.fillStyle = '#a34a35'; ctx.strokeStyle = '#fbf6e9'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   ctx.font = 'italic 30px Palatino Linotype, Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#5a4a35';
@@ -2267,7 +2391,7 @@ function updatePlayer(dt) {
     const step = Math.hypot(player.pos.x - ox, player.pos.z - oz), g1 = groundAt(player.pos.x, player.pos.z);
     if (step > 1e-5 && (g1 - g0) / step > 1.0 && g1 > player.pos.y + 0.25) { player.pos.x = ox; player.pos.z = oz; player.vel.x *= 0.3; player.vel.z *= 0.3; }
     collide(player.pos);
-    player.pos.x = clamp(player.pos.x, X0 + 25, X0 + WX - 25); player.pos.z = clamp(player.pos.z, Z0 + 25, Z0 + WZ - 25);
+    if (!ENDLESS) { player.pos.x = clamp(player.pos.x, X0 + 25, X0 + WX - 25); player.pos.z = clamp(player.pos.z, Z0 + 25, Z0 + WZ - 25); }   // endless worlds have no wall
     player.pos.y += player.vel.y * dt;
     const g = groundAt(player.pos.x, player.pos.z);
     if (player.pos.y <= g) { player.pos.y = g; player.vel.y = Math.max(0, player.vel.y); player.onGround = true; } else player.onGround = player.pos.y - g < 0.05;
@@ -3057,7 +3181,7 @@ function frame(now = performance.now()) {
   if ((chunkT -= dt) <= 0) { chunkT = 0.3; updateChunks(); }
   if ((respawnT -= dt) <= 0) { respawnT = 5; respawnThings(); }
   LANDMARKS.animate?.(dt, t);
-  for (const c of clouds) { c.position.x += WIND.x * dt * 3 * W.wind; c.position.z += WIND.y * dt * 3 * W.wind; if (c.position.x > 2500) c.position.x -= 5000; if (c.position.z < -2500) c.position.z += 5000; }
+  for (const c of clouds) { c.position.x += WIND.x * dt * 3 * W.wind; c.position.z += WIND.y * dt * 3 * W.wind; if (ENDLESS) { const dx = c.position.x - camera.position.x, dz = c.position.z - camera.position.z; c.position.x -= Math.round(dx / 5000) * 5000; c.position.z -= Math.round(dz / 5000) * 5000; } else { if (c.position.x > 2500) c.position.x -= 5000; if (c.position.z < -2500) c.position.z += 5000; } }
   if (fire.on) { const f = 0.85 + Math.sin(t * 17) * 0.08 + Math.sin(t * 29) * 0.06; fire.flames.forEach((m, i) => { m.scale.set(1, f + i * 0.05, 1); m.rotation.y = t * (1 + i); }); fire.light.intensity = 18 * f; }
   grade.uniforms.uFaint.value = state.faint; grade.uniforms.uCold.value = smooth(30, 0, state.needs.warmth) * 0.8;
   updateAudio(); updateToast(dt);
@@ -3078,7 +3202,7 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { world: WORLD.id, WORLD_IDS, nextWorld, journey, finish, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; } };
+if (PREVIEW || DEBUG) window._game = { world: WORLD.id, WORLD_IDS, nextWorld, journey, finish, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; }, groundAt, edgeOut };
 frame();
 if (!STILL) window._ready = true;
 </script>

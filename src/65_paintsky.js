@@ -164,4 +164,8 @@ function updatePaintSky(dt) {
   paintU.uBody.value.copy(env.top).lerp(_pc.set(0x46566e), 0.55).multiplyScalar(1 - nightF * 0.65);
   paintU.uSnowC.value.copy(env.sun).lerp(_pc.set(0xffffff), 0.55).multiplyScalar(0.35 + 0.65 * day).lerp(_pc.set(0x6a7aa8), nightF * 0.8);
   paintU.uBankOff.value += dt * 0.0004 * W.wind;
+  if (ENDLESS) {   // endless worlds: the ranges and banks keep partial parallax near the world, but come along (at most RING_LAG behind) when you wander off
+    const RING_LAG = 450, ox = camera.position.x * 0.15, oz = camera.position.z * 0.15, k = Math.min(1, RING_LAG / (Math.hypot(ox, oz) || 1));
+    for (const m of painted) m.position.set(camera.position.x - ox * k, 0, camera.position.z - oz * k);
+  }
 }

@@ -25,6 +25,8 @@ seed = WORLD.seed;
 const { x0: X0, z0: Z0, wx: WX, wz: WZ, cell: CELL } = WORLD.bounds;
 const NX = WX / CELL + 1, NZ = WZ / CELL + 1;
 const cxz = WORLD.centre, baseHeight = WORLD.baseHeight;
+// Endless worlds (WORLD.endless): past the bounds the ground blends over EDGE_BAND into endless.height and goes on forever (outer sand in 32_sand.js)
+const ENDLESS = WORLD.endless || null, EDGE_BAND = 6 * CELL, edgeOut = (x, z) => Math.max(X0 - x, x - X0 - WX, Z0 - z, z - Z0 - WZ);   // > 0 outside the bounds
 
 // Safe places along the way
 const SITES = WORLD.sites.map(s => ({ ...s }));
@@ -91,7 +93,8 @@ for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) H[iz * NX + ix] 
 function groundAt(x, z) {
   const fx = clamp((x - X0) / CELL, 0, NX - 1.001), fz = clamp((z - Z0) / CELL, 0, NZ - 1.001);
   const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * NX + ix;
-  return lerp(lerp(H[i], H[i + 1], tx), lerp(H[i + NX], H[i + NX + 1], tx), tz);
+  const g = lerp(lerp(H[i], H[i + 1], tx), lerp(H[i + NX], H[i + NX + 1], tx), tz); if (!ENDLESS) return g;
+  const e = edgeOut(x, z); return e <= 0 ? g : lerp(g, ENDLESS.height(x, z), smooth(0, EDGE_BAND, e));
 }
 function slopeAt(x, z) { const e = 2; return Math.hypot(groundAt(x + e, z) - groundAt(x - e, z), groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e); }
 const pondAt = (x, z, k = 1) => PONDS.find(p => dist2(x, z, p.x, p.z) < p.r * k);
