@@ -368,7 +368,13 @@ const WORLDS = {};
       else if (r < 0.0042) type = 'rock';
       else if (r < 0.0062 && !wall) type = 'bush';
       return type;
-    } },
+    } },   // also: types (extra VEG_TYPES this world grows), scale: { type: [min, range] }, woodFrom (types that drop firewood, default ['round'])
+    // food that grows on plants (73_actions.js), inventory keyed by id. host = vegetation type (one forage per type), chance per host plant (or (x, z) => chance);
+    // food / cookedFood per item, water (optional) per item; carry = most you can hold; perPick = [min, max]. fruit: colors [[colour, share], ...], count per plant,
+    // size = radius; y = [base, range] and r = [radius at base, inward per metre up], in host scale around the host type's anchor (default its foot); emissive (default 0x330000)
+    forage: [{ id: 'berries', host: 'bush', chance: 0.45, label: 'gather berries', name: ['berry', 'berries'], desc: 'Gathered along the way. A handful keeps you going; cooked, they do more.',
+      food: 7, cookedFood: 10, carry: 12, regrowDays: 1, perPick: [4, 6],
+      fruit: { colors: [['#c7334a', 0.75], ['#6a3a8a', 0.25]], count: 7, size: 0.11, y: [0.5, 0.9], r: [1.05, 0.35] } }],
     palette: {
       sand: [0.86, 0.80, 0.63], wet: [0.55, 0.52, 0.42], sage: [0.47, 0.63, 0.35], yg: [0.62, 0.74, 0.35],
       deep: [0.32, 0.52, 0.30], ochre: [0.82, 0.71, 0.38], dry: [0.68, 0.66, 0.42], rock: [0.60, 0.57, 0.52],
@@ -440,6 +446,7 @@ const WORLDS = {};
     /* ---- words ---- */
     text: {
       subtitle: 'a pilgrimage to the Shrine of the Four Winds',
+      water: 'Fill it at any well, spring or pond.',
       intro: 'The shrine sits on the mountain at the far end of the valley.<br>Walk there. Eat, drink, keep warm, and rest where it is safe.',
       setOut: ['Day 1. You leave Elsmere at first light.', 'The Shrine of the Four Winds waits on the mountain far to the north.'],
       arriveGoal: 'The Shrine of the Four Winds. The bell waits.',
@@ -844,8 +851,22 @@ for (const d of WORLD.pois) {
 
 /* ============================ vegetation placement ============================ */
 const keepOut = [...SITES.map(s => ({ x: s.x, z: s.z, r: s.clear ?? s.flat * 0.8 })), ...FOOT.map(f => ({ ...f, r: f.r + 3 }))];
-const forestAt = WORLD.forest, VEG = WORLD.vegetation;
-const veg = { round: [], poplar: [], bush: [], rock: [] };
+const forestAt = WORLD.forest, VEG = WORLD.vegetation, FORAGE = WORLD.forage || [];
+// Vegetation types: how each is placed (40_props.js adds its meshes). scale = [min, range] (a world may override per type in vegetation.scale);
+// pathGap = clearance from the path; collider(scale) = radius or 0; height(scale) = how tall it stands, for shade; ao = [radius, strength] of baked shade, × scale; trunk = shares the round-tree trunk mesh
+const VEG_TYPES = {
+  round: { scale: [0.75, 0.6], pathGap: 4.2, collider: sc => 0.45 * sc, height: sc => 8 * sc, ao: [4.2, 0.5], trunk: true },
+  poplar: { scale: [0.75, 0.6], pathGap: 4.2, collider: sc => 0.45 * sc, height: sc => 9 * sc, ao: [2.4, 0.4], trunk: true },
+  bush: { scale: [0.75, 0.6], pathGap: 2.6, ao: [1.8, 0.3] },
+  rock: { scale: [0.5, 1.2], pathGap: 2.2, collider: sc => sc > 0.9 ? sc * 0.9 : 0, height: sc => 1.5 * sc },
+  palm: { scale: [0.8, 0.45], pathGap: 3.6, collider: sc => 0.3 * sc, height: sc => 8 * sc, ao: [2.6, 0.35] },
+  cactus: { scale: [0.7, 0.6], pathGap: 2.6, collider: sc => 0.4 * sc, height: sc => 4 * sc, ao: [1.2, 0.25] },
+  scrub: { scale: [0.6, 0.7], pathGap: 2.0, ao: [1.1, 0.2] },
+  deadtree: { scale: [0.7, 0.6], pathGap: 3.6, collider: sc => 0.3 * sc, height: sc => 6 * sc, ao: [1.6, 0.2] },
+};
+// one list per type: the valley's four always exist (other code reads them), then the world's own (vegetation.types)
+const veg = Object.fromEntries([...new Set(['round', 'poplar', 'bush', 'rock', ...(VEG.types || [])])].map(k => [k, []]));
+const forageOn = Object.fromEntries([...FORAGE].reverse().map(f => [f.host, f]));   // the forage a host type carries (one per type)
 const taken = new Set();
 for (let i = 0; i < VEG.tries; i++) {
   const x = X0 + 15 + rand() * (WX - 30), z = Z0 + 15 + rand() * (WZ - 30), h = groundAt(x, z), s = slopeAt(x, z);
@@ -855,18 +876,18 @@ for (let i = 0; i < VEG.tries; i++) {
   const key = Math.floor(x / 3.4) + ',' + Math.floor(z / 3.4); if (taken.has(key)) continue;
   const type = VEG.pick(x, z, s);
   if (!type) continue;
-  if (pathDist(x, z) < (type === 'bush' ? 2.6 : type === 'rock' ? 2.2 : 4.2)) continue;
+  const T = VEG_TYPES[type]; if (!T) throw new Error('unknown vegetation type ' + type);
+  if (pathDist(x, z) < T.pathGap) continue;
   taken.add(key);
-  const sc = type === 'bush' ? 0.75 + rand() * 0.6 : type === 'rock' ? 0.5 + rand() * 1.2 : 0.75 + rand() * 0.6;
+  const [s0, sr] = VEG.scale?.[type] || T.scale, sc = s0 + rand() * sr;
   const it = { x, z, h, s: sc, rot: rand() * Math.PI * 2, c: rand(), v: Math.floor(rand() * 2) };
-  if (type === 'bush') { it.berry = rand() < 0.45; it.has = it.berry; }
-  veg[type].push(it);
-  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc, (type === 'poplar' ? 9 : 8) * sc);
-  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9, sc * 1.5);
+  const fo = forageOn[type]; if (fo) { it.forage = rand() < (typeof fo.chance === 'function' ? fo.chance(x, z) : fo.chance) ? fo : null; it.has = !!it.forage; }   // one rand() per host plant
+  (veg[type] ||= []).push(it);
+  const cr = T.collider?.(sc); if (cr) addCollider(x, z, cr, T.height?.(sc) || 0);   // height casts shade (shadeAt)
 }
-// Fallen branches for firewood, near trees
+// Fallen branches for firewood, near trees (vegetation.woodFrom: the types that drop it)
 const WOOD = [];
-for (const t of veg.round) {
+for (const t of (VEG.woodFrom || ['round']).flatMap(k => veg[k] || [])) {
   if (rand() > 0.22) continue;
   const a = rand() * Math.PI * 2, d = 2.4 + rand() * 2.5, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
   if (pathDist(x, z) < 1.5 || PONDS.some(p => dist2(x, z, p.x, p.z) < p.r * 1.3)) continue;
@@ -884,9 +905,7 @@ function splatAO(x, z, r, k) {
       const d = Math.hypot(ix - cx, iz - cz) / rc; if (d < 1) AO[iz * NX + ix] = Math.max(AO[iz * NX + ix], Math.pow(1 - d, 1.4) * k);
     }
 }
-veg.round.forEach(t => splatAO(t.x, t.z, 4.2 * t.s, 0.5));
-veg.poplar.forEach(t => splatAO(t.x, t.z, 2.4 * t.s, 0.4));
-veg.bush.forEach(t => splatAO(t.x, t.z, 1.8 * t.s, 0.3));
+for (const k in veg) { const a = VEG_TYPES[k].ao; if (a) veg[k].forEach(t => splatAO(t.x, t.z, a[0] * t.s, a[1])); }
 HOUSES.forEach(h => splatAO(h.x, h.z, Math.max(h.w, h.d) * 0.85, 0.35));
 for (const s of SITES) if (s.ao) splatAO(s.x, s.z, s.ao.r, s.ao.k);
 
@@ -1378,27 +1397,109 @@ function makeInst(geo, mat, items, place, colorFn, shadow = true) {
 }
 function byChunk(items, fn) { const g = new Map(); for (const it of items) { const c = chunkOf(it.x, it.z); if (!g.has(c)) g.set(c, []); g.get(c).push(it); } g.forEach((arr, c) => fn(c, arr)); }
 const place = (it, d) => { d.position.set(it.x, it.h - 0.2, it.z); d.rotation.set(0, it.rot, 0); d.scale.setScalar(it.s); };
+const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 5, 6, 1, true); trunkGeo.translate(0, 2.3, 0);
+makeInst(trunkGeo, barkMat, Object.keys(veg).filter(k => VEG_TYPES[k].trunk).flatMap(k => veg[k]), place);
+// near and far meshes per chunk (far = null: a small plant, shown only within 420 m)
+const vegChunks = (arr, near, far, mat, color) => byChunk(arr, (c, a) => {
+  if (!far) return c.bush.push(makeInst(near, mat, a, place, color));
+  c.near.push(makeInst(near, mat, a, place, color)); c.far.push(makeInst(far, mat, a, place, color, false));
+});
+const vcol = (g, f) => { const p = g.attributes.position, col = []; for (let i = 0; i < p.count; i++) { const k = f(p.getX(i), p.getY(i), p.getZ(i)); col.push(k, k, k); } g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g; };
+const tube = (r0, r1, len, seg) => { const g = new THREE.CylinderGeometry(r1, r0, len, seg, 1, true); g.deleteAttribute('uv'); g.translate(0, len / 2, 0); return g; };
+const along = (g, from, dir) => { g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize())); g.translate(from.x, from.y, from.z); return g; };
+// a palm: a leaning, curving trunk with darker rings, and a crown of drooping fronds (v = how far it leans)
+const palmLean = v => 0.9 + v * 0.8, palmTop = v => new THREE.Vector3(palmLean(v), 7.6, 0);
+function palmTrunk(v, seg) {
+  const parts = [], n = 7, pt = t => new THREE.Vector3(palmLean(v) * t * t, 7.6 * t, 0);
+  for (let i = 0; i < n; i++) { const a = pt(i / n), b = pt((i + 1) / n), d = b.clone().sub(a); parts.push(along(tube(0.3 - i * 0.022, 0.3 - (i + 1) * 0.022, d.length() + 0.05, seg), a, d)); }
+  return vcol(mergeGeometries(parts), (x, y) => 0.78 + 0.22 * Math.abs(Math.sin(y * 4.2)));
+}
+function palmCrown(v, fronds, seg) {
+  const parts = [], top = palmTop(v);
+  for (let i = 0; i < fronds; i++) {
+    const a = i / fronds * Math.PI * 2 + (i % 2) * 0.3, up = i % 3 === 0 ? 0.5 : 0.15, len = 3.2 + (i % 3) * 0.35, pos = [], idx = [];
+    const cx = Math.cos(a), cz = Math.sin(a), px = -cz, pz = cx;
+    for (let j = 0; j <= seg; j++) {   // a strip with a raised midrib, arching up and then drooping
+      const t = j / seg, w = Math.sin(Math.PI * Math.min(1, t * 1.15)) * 0.55 + 0.04, d = t * len, y = up * d * 1.6 - d * d * 0.16;
+      pos.push(d * cx - px * w, y - w * 0.3, d * cz - pz * w, d * cx, y + 0.06, d * cz, d * cx + px * w, y - w * 0.3, d * cz + pz * w);
+      if (j) { const o = (j - 1) * 3; idx.push(o, o + 3, o + 1, o + 1, o + 3, o + 4, o + 1, o + 4, o + 2, o + 2, o + 4, o + 5); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    g.translate(top.x, top.y, top.z); parts.push(vcol(g.toNonIndexed(), (x, y) => 0.7 + 0.3 * smooth(top.y - 1.5, top.y + 0.6, y)));
+  }
+  const c = new THREE.IcosahedronGeometry(0.45, 1); c.deleteAttribute('uv'); c.translate(top.x, top.y - 0.1, top.z); parts.push(vcol(c, () => 0.6));
+  return mergeGeometries(parts);
+}
+// a saguaro: a ribbed column with n arms that bend upward
+function cactusGeo(n, seg) {
+  const pill = (r, len) => { const g = new THREE.CapsuleGeometry(r, len, 3, seg); g.deleteAttribute('uv'); g.translate(0, len / 2, 0); return g; };
+  const parts = [(g => g.translate(0, -0.2, 0))(pill(0.38, 3.6))];
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.3 + 0.4, y = 1.3 + i * 0.55, out = 0.62 + (i % 2) * 0.12, h = 1.0 + ((i + 1) % 3) * 0.35, cx = Math.cos(a), cz = Math.sin(a);
+    const elbow = new THREE.CapsuleGeometry(0.24, out, 3, seg); elbow.deleteAttribute('uv'); elbow.rotateZ(Math.PI / 2); elbow.rotateY(-a); elbow.translate(cx * out / 2, y, cz * out / 2);
+    parts.push(elbow, pill(0.25, h).translate(cx * out, y, cz * out));
+  }
+  const g = mergeGeometries(parts), p = g.attributes.position;   // ribs: the radius ripples ten times around
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), k = 1 + 0.07 * Math.cos(Math.atan2(z, x) * 10); p.setX(i, x * k); p.setZ(i, z * k); }
+  g.computeVertexNormals(); return vcol(g, (x, y, z) => 0.8 + 0.2 * Math.cos(Math.atan2(z, x) * 10));
+}
+// a dead tree: a bare trunk forking into thinning branches (v = variant; hash1, not rand())
+function deadGeo(v, seg) {
+  const parts = [], rnd = k => hash1(k * 12.9898 + v * 78.233);
+  const grow = (from, dir, len, r, depth, k) => {
+    parts.push(along(tube(r, r * 0.62, len, seg), from, dir));
+    if (depth === 0) return;
+    const end = from.clone().addScaledVector(dir, len * 0.97), n = depth > 1 && rnd(k) > 0.6 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rnd(k + i) * 1.2 + k, tilt = 0.45 + rnd(k + i + 7) * 0.45;
+      const d = new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt)).add(dir.clone().multiplyScalar(0.6)).normalize();
+      grow(end, d, len * (0.6 + rnd(k + i + 3) * 0.15), r * 0.62, depth - 1, k * 3 + i + 1);
+    }
+  };
+  grow(new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0.08 * (v - 0.5), 1, 0).normalize(), 2.6 + v * 0.6, 0.24, 3, 1);
+  return vcol(mergeGeometries(parts), (x, y) => 0.75 + 0.25 * smooth(0, 4, y));
+}
 const ROUND_COLS = ['#5d9446', '#4f853f', '#6c9e4a', '#58833c', '#62904a'], GOLD_COLS = ['#c9a646', '#d28c46', '#b9a24a'];
 const leafColor = it => it.c < 0.07 ? pick(GOLD_COLS, it.c * 14) : pick(ROUND_COLS, it.c);
 const poplarColor = it => pick(['#3f6c43', '#4a7a47', '#45703e'], it.c);
 const bushColor = it => pick(['#5a8c45', '#6c9a4c', '#4f7f40'], it.c);
-
-const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 5, 6, 1, true); trunkGeo.translate(0, 2.3, 0);
-makeInst(trunkGeo, barkMat, [...veg.round, ...veg.poplar], place);
-const roundNear = [0, 1].map(v => blobGeo({ count: 7 + v * 2, spread: 2.5, rad: 2.35, detail: 2, lift: 4.9, flatBottom: 0.55, lump: 0.32 }));
-const roundFar = blobGeo({ count: 3, spread: 2.0, rad: 2.8, detail: 1, lift: 4.9, flatBottom: 0.55, lump: 0.2 });
-const poplarNear = blobGeo({ count: 6, spread: 1.0, rad: 1.5, detail: 2, stretchY: 2.2, lift: 6.2, lump: 0.22 });
-const poplarFar = blobGeo({ count: 2, spread: 0.6, rad: 1.7, detail: 1, stretchY: 2.4, lift: 6.2, lump: 0.1 });
-const bushGeo = blobGeo({ count: 4, spread: 1.1, rad: 1.0, detail: 2, lift: 0.5, flatBottom: 0.4, lump: 0.15 });
-byChunk(veg.round, (c, arr) => {
-  for (let v = 0; v < 2; v++) { const sub = arr.filter(t => t.v === v); if (sub.length) c.near.push(makeInst(roundNear[v], leafMat, sub, place, leafColor)); }
-  c.far.push(makeInst(roundFar, leafMat, arr, place, leafColor, false));
-});
-byChunk(veg.poplar, (c, arr) => { c.near.push(makeInst(poplarNear, leafMat, arr, place, poplarColor)); c.far.push(makeInst(poplarFar, leafMat, arr, place, poplarColor, false)); });
-byChunk(veg.bush, (c, arr) => c.bush.push(makeInst(bushGeo, leafMat, arr, place, bushColor)));
-makeInst(blobGeo({ count: 1, spread: 0, rad: 1, detail: 2, flatBottom: 0.35, lump: 0.22 }), stoneMat, veg.rock,
+const frondMat = swayMat({ side: THREE.DoubleSide });
+// the meshes of each vegetation type (VEG_TYPES is in 20_bake.js). build(items) makes its geometry only if the world grows the type: keep the rand() order.
+// anchor(item) = the local point its forage hangs around (default the foot of the plant)
+let roundNear;   // also the lone tree of a valley discovery
+VEG_TYPES.round.build = arr => {
+  roundNear = [0, 1].map(v => blobGeo({ count: 7 + v * 2, spread: 2.5, rad: 2.35, detail: 2, lift: 4.9, flatBottom: 0.55, lump: 0.32 }));
+  const roundFar = blobGeo({ count: 3, spread: 2.0, rad: 2.8, detail: 1, lift: 4.9, flatBottom: 0.55, lump: 0.2 });
+  byChunk(arr, (c, arr) => {
+    for (let v = 0; v < 2; v++) { const sub = arr.filter(t => t.v === v); if (sub.length) c.near.push(makeInst(roundNear[v], leafMat, sub, place, leafColor)); }
+    c.far.push(makeInst(roundFar, leafMat, arr, place, leafColor, false));
+  });
+};
+VEG_TYPES.poplar.build = arr => vegChunks(arr, blobGeo({ count: 6, spread: 1.0, rad: 1.5, detail: 2, stretchY: 2.2, lift: 6.2, lump: 0.22 }), blobGeo({ count: 2, spread: 0.6, rad: 1.7, detail: 1, stretchY: 2.4, lift: 6.2, lump: 0.1 }), leafMat, poplarColor);
+VEG_TYPES.bush.build = arr => vegChunks(arr, blobGeo({ count: 4, spread: 1.1, rad: 1.0, detail: 2, lift: 0.5, flatBottom: 0.4, lump: 0.15 }), null, leafMat, bushColor);
+VEG_TYPES.rock.build = arr => makeInst(blobGeo({ count: 1, spread: 0, rad: 1, detail: 2, flatBottom: 0.35, lump: 0.22 }), stoneMat, arr,
   (it, d) => { d.position.set(it.x, it.h - 0.25 * it.s, it.z); d.rotation.set(0, it.rot, 0); d.scale.set(it.s * 1.3, it.s * 0.9, it.s); },
   it => pick(['#a39e92', '#958f84', '#aaa596'], it.c));
+VEG_TYPES.palm.build = arr => {
+  const trunkC = it => pick(['#8a7258', '#7d6a55', '#94795c'], it.c), frondC = it => pick(['#5f8a3c', '#6f9443', '#557f3a', '#7a9245'], it.c);
+  for (let v = 0; v < 2; v++) {
+    const sub = arr.filter(t => t.v === v); if (!sub.length) continue;
+    vegChunks(sub, palmTrunk(v, 7), palmTrunk(v, 4), leafMat, trunkC); vegChunks(sub, palmCrown(v, 11, 6), palmCrown(v, 7, 3), frondMat, frondC);
+  }
+};
+VEG_TYPES.palm.anchor = it => palmTop(it.v);
+VEG_TYPES.cactus.build = arr => {
+  const col = it => pick(['#5d8a4a', '#4f7d46', '#6a9250'], it.c), arms = it => Math.floor(it.rot / (Math.PI * 2) * 3) % 3;
+  for (let n = 0; n < 3; n++) { const sub = arr.filter(t => arms(t) === n); if (sub.length) vegChunks(sub, cactusGeo(n + 1, 10), cactusGeo(n + 1, 6), stoneMat, col); }
+};
+VEG_TYPES.cactus.anchor = () => new THREE.Vector3(0, 3.3, 0);
+VEG_TYPES.scrub.build = arr => vegChunks(arr, blobGeo({ count: 7, spread: 1.0, rad: 0.6, detail: 1, stretchY: 0.8, lift: 0.4, flatBottom: 0.5, lump: 0.25 }), null, leafMat,
+  it => pick(['#8f9a62', '#9c9466', '#7f8a5a', '#a8a070'], it.c));
+VEG_TYPES.deadtree.build = arr => {
+  const col = it => pick(['#a39a8c', '#968b7c', '#ada393'], it.c);
+  for (let v = 0; v < 2; v++) { const sub = arr.filter(t => t.v === v); if (sub.length) vegChunks(sub, deadGeo(v, 6), deadGeo(v, 4), stoneMat, col); }
+};
+for (const k in veg) if (veg[k].length) VEG_TYPES[k].build(veg[k]);
 function updateChunks() {
   for (const c of chunks.values()) {
     const d = dist2(player.pos.x, player.pos.z, c.x, c.z) - CH * 0.7, near = d < Q.near;
@@ -1406,24 +1507,28 @@ function updateChunks() {
   }
 }
 
-// Berries on bushes
-const berryBushes = veg.bush.filter(b => b.berry);
-const berryMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.11, 1), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradTex, emissive: 0x330000 }), berryBushes.length * 7);
-{
+// Forage on its host plants (WORLD.forage): one instanced mesh of fruit per kind, fruit.count per plant, around the host's anchor
+const FORAGE_HOSTS = [], ZERO = new THREE.Matrix4().makeScale(0, 0, 0), fruitAt = new THREE.Vector3();
+for (const f of FORAGE) {
+  const F = f.fruit, hosts = (veg[f.host] || []).filter(b => b.forage === f), anchor = VEG_TYPES[f.host].anchor;
+  f.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(F.size, 1), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradTex, emissive: F.emissive ?? 0x330000 }), hosts.length * F.count);
   let k = 0;
-  for (const b of berryBushes) {
-    b.berryIdx = k; b.berryMats = [];
-    for (let j = 0; j < 7; j++) {
-      const a = rand() * Math.PI * 2, y = 0.5 + rand() * 0.9, r = 1.05 - (y - 0.5) * 0.35;
-      dummy.position.set(b.x + Math.cos(a) * r * b.s, b.h + y * b.s, b.z + Math.sin(a) * r * b.s); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1); dummy.updateMatrix();
-      berryMesh.setMatrixAt(k, dummy.matrix); b.berryMats.push(dummy.matrix.clone());
-      berryMesh.setColorAt(k, tmpC.set(rand() < 0.75 ? '#c7334a' : '#6a3a8a')); k++;
+  for (const b of hosts) {
+    const o = anchor ? fruitAt.copy(anchor(b)).multiplyScalar(b.s).applyAxisAngle(THREE.Object3D.DEFAULT_UP, b.rot) : fruitAt.set(0, 0, 0);
+    b.fruitIdx = k; b.fruitMats = [];
+    for (let j = 0; j < F.count; j++) {
+      const a = rand() * Math.PI * 2, y = F.y[0] + rand() * F.y[1], r = F.r[0] - (y - F.y[0]) * F.r[1];
+      dummy.position.set(b.x + o.x + Math.cos(a) * r * b.s, b.h + (o.y + y) * b.s, b.z + o.z + Math.sin(a) * r * b.s); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1); dummy.updateMatrix();
+      f.mesh.setMatrixAt(k, dummy.matrix); b.fruitMats.push(dummy.matrix.clone());
+      let q = rand(), ci = 0; while (ci < F.colors.length - 1 && (q -= F.colors[ci][1]) >= 0) ci++;   // colors: [[colour, share], ...]
+      f.mesh.setColorAt(k, tmpC.set(F.colors[ci][0])); k++;
     }
+    FORAGE_HOSTS.push(b);
   }
-  berryMesh.computeBoundingSphere(); scene.add(berryMesh);
+  f.mesh.computeBoundingSphere(); scene.add(f.mesh);
 }
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-function setBerries(b, on) { for (let j = 0; j < 7; j++) berryMesh.setMatrixAt(b.berryIdx + j, on ? b.berryMats[j] : ZERO); berryMesh.instanceMatrix.needsUpdate = true; }
+const berryBushes = FORAGE_HOSTS;   // the old name, for the tests
+function setFruit(b, on) { const m = b.forage.mesh; for (let j = 0; j < b.forage.fruit.count; j++) m.setMatrixAt(b.fruitIdx + j, on ? b.fruitMats[j] : ZERO); m.instanceMatrix.needsUpdate = true; }
 
 // Firewood
 const woodGeo = mergeGeometries([0, 1, 2].map(i => { const g = new THREE.CylinderGeometry(0.07, 0.09, 1.3 - i * 0.2, 5); g.rotateZ(Math.PI / 2); g.rotateY(i * 0.9); g.translate(0, 0.08 + i * 0.05, 0); return g; }));
@@ -2097,9 +2202,9 @@ const TUNING_DEFAULT = {
     sunHeat: 8, shadeCool: 2, shelter: 55, tentShield: 0.6, fire: 62, fireRain: 9, fireRainInTent: 4, fireWind: 4,
     warmUp: 22, coolDown: 12, heatUp: 6, heatThirst: 2 },
   faint: { seconds: 150, recover: 40 },                       // real seconds with an empty need before the journey ends
-  food: { bread: 30, berry: 7, cookedBread: 42, cookedBerry: 10, cookWarmth: 6 },
+  food: { bread: 30, cookedBread: 42, cookWarmth: 6 },            // gathered food (berries, fruit) is set per world in WORLD.forage
   water: { sip: 25, sipGain: 28 },
-  carry: { berries: 12, wood: 6, bread: 4 },
+  carry: { wood: 6, bread: 4 },
   rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 58,
     campStormWarmth: 42, campStormFood: 6, campRainWarmth: 50 },
   camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
@@ -2111,7 +2216,7 @@ const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 /* ============================ game state ============================ */
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
-  inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
+  inv: { bread: TUNING.start.bread, ...Object.fromEntries(FORAGE.map(f => [f.id, 0])), wood: 0, skin: 100 },   // gathered food is keyed by its WORLD.forage id
   faint: 0, dist: 0, found: [], over: false, done: false, lastSite: WORLD.start, seen: {}, sleeping: false, started: false };
 if (params.has('t')) state.gameMin = +params.get('t') * 60;
 const EYE = TUNING.walk.eye, keys = {};
@@ -2368,9 +2473,9 @@ function renderBag() {
   const v = state.inv, sk = Math.round(v.skin / 25), row = (name, n, desc) => `<div class="item"><div class="iname">${name}<span>${n}</span></div><div class="idesc">${desc}</div></div>`;
   bagEl.querySelector('.bagbody').innerHTML =
     row('Bread', v.bread ? `${v.bread} ${v.bread === 1 ? 'loaf' : 'loaves'}` : 'none', 'Plain and filling. Warmed over a campfire it goes much further.') +
-    row('Berries', v.berries || 'none', 'Gathered along the way. A handful keeps you going; cooked, they do more.') +
+    FORAGE.map(f => row(f.title || f.name[1][0].toUpperCase() + f.name[1].slice(1), v[f.id] || 'none', f.desc || '')).join('') +
     row('Firewood', `${v.wood} of 6`, 'Three pieces are enough to make camp for a night.') +
-    row('Waterskin', `${'●'.repeat(sk)}${'○'.repeat(4 - sk)}`, 'Four good sips. Fill it at any well, spring or pond.') +
+    row('Waterskin', `${'●'.repeat(sk)}${'○'.repeat(4 - sk)}`, `Four good sips. ${WORLD.text.water || ''}`) +
     row('Journal', `${state.found.length} of ${POIS.length}`, 'Things you found away from the path. Read them on the map.');
   bagEl.querySelector('.bagfoot').textContent = `${(state.dist / 1000).toFixed(2)} km walked · ` + (pad.on ? 'X eat · Y drink · B close' : TOUCH ? '' : '1 eat · 2 drink · B close');
 }
@@ -2399,9 +2504,9 @@ function finish() {
 /* ============================ interaction ============================ */
 const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.z) < s.r);
 const interactables = [];
-for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
-  act: () => { if (state.inv.berries >= TUNING.carry.berries) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), TUNING.carry.berries - state.inv.berries);
-    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } });
+for (const b of FORAGE_HOSTS) { const f = b.forage; interactables.push({ x: b.x, z: b.z, r: (f.reach ?? 1.2) * b.s, avail: () => b.has, label: f.label,
+  act: () => { const v = state.inv; if (v[f.id] >= f.carry) return toast(`Your pouch cannot hold more ${f.name[1]}.`); const n = Math.min(f.perPick[0] + Math.floor(Math.random() * (f.perPick[1] - f.perPick[0] + 1)), f.carry - v[f.id]);
+    v[f.id] += n; b.has = false; b.regrow = state.gameMin + 1440 * f.regrowDays; setFruit(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } }); }
 WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
   act: () => { if (state.inv.wood >= TUNING.carry.wood) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
     if (state.inv.wood === TUNING.camp.wood) hint('fire', `With three pieces of firewood you can make camp in the wild${ctl('camp')}.`); } }));
@@ -2423,10 +2528,12 @@ function eat() {
   const n = state.needs, v = state.inv;
   if (n.food > 96) return toast('You are not hungry.');
   const F = TUNING.food;
-  if (v.bread > 0 && (n.food <= 100 - F.bread || v.berries === 0)) { v.bread--; n.food = Math.min(100, n.food + F.bread); toast('You eat some bread.'); }
-  else if (v.berries > 0) {
-    const k = Math.min(v.berries, Math.ceil((100 - n.food) / F.berry)); v.berries -= k; n.food = Math.min(100, n.food + k * F.berry);
-    toast(`You eat ${k} ${k === 1 ? 'berry' : 'berries'}.`);
+  const f = FORAGE.find(f => v[f.id] > 0);   // gathered food, in the world's order
+  if (v.bread > 0 && (n.food <= 100 - F.bread || !f)) { v.bread--; n.food = Math.min(100, n.food + F.bread); toast('You eat some bread.'); }
+  else if (f) {
+    const k = Math.min(v[f.id], Math.ceil((100 - n.food) / f.food)); v[f.id] -= k; n.food = Math.min(100, n.food + k * f.food);
+    if (f.water) n.water = Math.min(100, n.water + k * f.water);
+    toast(`You eat ${k} ${f.name[k === 1 ? 0 : 1]}.`);
   }
   else return toast('You have nothing to eat.');
   sfx('pick');
@@ -2465,7 +2572,7 @@ function rest() {
   }, 2200);
 }
 function respawnThings() {
-  for (const b of berryBushes) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setBerries(b, true); }
+  for (const b of FORAGE_HOSTS) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setFruit(b, true); }
   WOOD.forEach((w, i) => { if (!w.has && w.regrow <= state.gameMin) { w.has = true; setWood(w, i, true); } });
   BASKETS.forEach(b => { if (b.day !== Math.floor(state.gameMin / 1440)) b.loaves.forEach(l => l.visible = true); });
 }
@@ -3132,21 +3239,22 @@ function packCamp(msg) {
   if (msg) toast(msg);
 }
 function cookMeal() {
-  const n = state.needs, v = state.inv, F = TUNING.food; let need = 100 - n.food, bread = 0, berries = 0;
+  const n = state.needs, v = state.inv, F = TUNING.food, ate = {}; let need = 100 - n.food, bread = 0;
   while (need > 4) {
-    if (v.bread > 0 && (need >= F.bread || v.berries === 0)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
-    else if (v.berries > 0) { v.berries--; berries++; n.food = Math.min(100, n.food + F.cookedBerry); }
+    const f = FORAGE.find(f => v[f.id] > 0);
+    if (v.bread > 0 && (need >= F.bread || !f)) { v.bread--; bread++; n.food = Math.min(100, n.food + F.cookedBread); }
+    else if (f) { v[f.id]--; ate[f.id] = (ate[f.id] || 0) + 1; n.food = Math.min(100, n.food + f.cookedFood); if (f.water) n.water = Math.min(100, n.water + f.water); }
     else break;
     need = 100 - n.food;
   }
-  if (!bread && !berries) return toast('You have nothing to cook.');
-  n.warmth = Math.min(100, n.warmth + F.cookWarmth); sfx('fire');
-  const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', berries ? `${berries} ${berries === 1 ? 'berry' : 'berries'}` : ''].filter(Boolean).join(' and ');
+  if (!bread && !Object.keys(ate).length) return toast('You have nothing to cook.');
+  n.warmth = Math.max(n.warmth, Math.min(TUNING.warmth.comfort[1], n.warmth + F.cookWarmth));   // a hot meal warms you, but never past comfort sfx('fire');
+  const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', ...FORAGE.map(f => ate[f.id] ? `${ate[f.id]} ${f.name[ate[f.id] === 1 ? 0 : 1]}` : '')].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }
 interactables.push({
   get x() { return fire.x; }, get z() { return fire.z; }, r: 0.9,
-  avail: () => camp.on && fire.on && state.needs.food < 95 && (state.inv.bread > 0 || state.inv.berries > 0),
+  avail: () => camp.on && fire.on && state.needs.food < 95 && (state.inv.bread > 0 || FORAGE.some(f => state.inv[f.id] > 0)),
   label: 'cook a meal at the fire', act: cookMeal,
 });
 const leaveCamp = { label: 'pack up your camp and travel on', act: () => packCamp('You pack up your camp and travel on.') };

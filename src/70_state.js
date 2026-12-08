@@ -14,9 +14,9 @@ const TUNING_DEFAULT = {
     sunHeat: 8, shadeCool: 2, shelter: 55, tentShield: 0.6, fire: 62, fireRain: 9, fireRainInTent: 4, fireWind: 4,
     warmUp: 22, coolDown: 12, heatUp: 6, heatThirst: 2 },
   faint: { seconds: 150, recover: 40 },                       // real seconds with an empty need before the journey ends
-  food: { bread: 30, berry: 7, cookedBread: 42, cookedBerry: 10, cookWarmth: 6 },
+  food: { bread: 30, cookedBread: 42, cookWarmth: 6 },            // gathered food (berries, fruit) is set per world in WORLD.forage
   water: { sip: 25, sipGain: 28 },
-  carry: { berries: 12, wood: 6, bread: 4 },
+  carry: { wood: 6, bread: 4 },
   rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 58,
     campStormWarmth: 42, campStormFood: 6, campRainWarmth: 50 },
   camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
@@ -28,7 +28,7 @@ const TUNING = mergeDeep(structuredClone(TUNING_DEFAULT), WORLD.tuning);
 /* ============================ game state ============================ */
 const RATE = +(params.get('rate') ?? TUNING.clock.minutesPerSecond);   // game minutes per real second
 const state = { gameMin: TUNING.clock.startHour * 60, needs: { food: TUNING.start.food, water: TUNING.start.water, warmth: TUNING.start.warmth },
-  inv: { bread: TUNING.start.bread, berries: 0, wood: 0, skin: 100 },
+  inv: { bread: TUNING.start.bread, ...Object.fromEntries(FORAGE.map(f => [f.id, 0])), wood: 0, skin: 100 },   // gathered food is keyed by its WORLD.forage id
   faint: 0, dist: 0, found: [], over: false, done: false, lastSite: WORLD.start, seen: {}, sleeping: false, started: false };
 if (params.has('t')) state.gameMin = +params.get('t') * 60;
 const EYE = TUNING.walk.eye, keys = {};

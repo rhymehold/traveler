@@ -2,9 +2,9 @@
 /* ============================ interaction ============================ */
 const siteHere = () => SITES.find(s => dist2(player.pos.x, player.pos.z, s.x, s.z) < s.r);
 const interactables = [];
-for (const b of berryBushes) interactables.push({ x: b.x, z: b.z, r: 1.2 * b.s, avail: () => b.has, label: 'gather berries',
-  act: () => { if (state.inv.berries >= TUNING.carry.berries) return toast('Your pouch cannot hold more berries.'); const n = Math.min(4 + Math.floor(Math.random() * 3), TUNING.carry.berries - state.inv.berries);
-    state.inv.berries += n; b.has = false; b.regrow = state.gameMin + 1440; setBerries(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } });
+for (const b of FORAGE_HOSTS) { const f = b.forage; interactables.push({ x: b.x, z: b.z, r: (f.reach ?? 1.2) * b.s, avail: () => b.has, label: f.label,
+  act: () => { const v = state.inv; if (v[f.id] >= f.carry) return toast(`Your pouch cannot hold more ${f.name[1]}.`); const n = Math.min(f.perPick[0] + Math.floor(Math.random() * (f.perPick[1] - f.perPick[0] + 1)), f.carry - v[f.id]);
+    v[f.id] += n; b.has = false; b.regrow = state.gameMin + 1440 * f.regrowDays; setFruit(b, false); sfx('pick'); hint('eat', `${ctl('eat')} when you are hungry.`); } }); }
 WOOD.forEach((w, i) => interactables.push({ x: w.x, z: w.z, r: 0.6, avail: () => w.has, label: 'gather firewood',
   act: () => { if (state.inv.wood >= TUNING.carry.wood) return toast('You cannot carry more firewood.'); state.inv.wood++; w.has = false; w.regrow = state.gameMin + 1440; setWood(w, i, false); sfx('pick');
     if (state.inv.wood === TUNING.camp.wood) hint('fire', `With three pieces of firewood you can make camp in the wild${ctl('camp')}.`); } }));
@@ -26,10 +26,12 @@ function eat() {
   const n = state.needs, v = state.inv;
   if (n.food > 96) return toast('You are not hungry.');
   const F = TUNING.food;
-  if (v.bread > 0 && (n.food <= 100 - F.bread || v.berries === 0)) { v.bread--; n.food = Math.min(100, n.food + F.bread); toast('You eat some bread.'); }
-  else if (v.berries > 0) {
-    const k = Math.min(v.berries, Math.ceil((100 - n.food) / F.berry)); v.berries -= k; n.food = Math.min(100, n.food + k * F.berry);
-    toast(`You eat ${k} ${k === 1 ? 'berry' : 'berries'}.`);
+  const f = FORAGE.find(f => v[f.id] > 0);   // gathered food, in the world's order
+  if (v.bread > 0 && (n.food <= 100 - F.bread || !f)) { v.bread--; n.food = Math.min(100, n.food + F.bread); toast('You eat some bread.'); }
+  else if (f) {
+    const k = Math.min(v[f.id], Math.ceil((100 - n.food) / f.food)); v[f.id] -= k; n.food = Math.min(100, n.food + k * f.food);
+    if (f.water) n.water = Math.min(100, n.water + k * f.water);
+    toast(`You eat ${k} ${f.name[k === 1 ? 0 : 1]}.`);
   }
   else return toast('You have nothing to eat.');
   sfx('pick');
@@ -68,7 +70,7 @@ function rest() {
   }, 2200);
 }
 function respawnThings() {
-  for (const b of berryBushes) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setBerries(b, true); }
+  for (const b of FORAGE_HOSTS) if (!b.has && b.regrow <= state.gameMin) { b.has = true; setFruit(b, true); }
   WOOD.forEach((w, i) => { if (!w.has && w.regrow <= state.gameMin) { w.has = true; setWood(w, i, true); } });
   BASKETS.forEach(b => { if (b.day !== Math.floor(state.gameMin / 1440)) b.loaves.forEach(l => l.visible = true); });
 }

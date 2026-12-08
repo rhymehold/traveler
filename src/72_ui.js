@@ -140,9 +140,9 @@ function renderBag() {
   const v = state.inv, sk = Math.round(v.skin / 25), row = (name, n, desc) => `<div class="item"><div class="iname">${name}<span>${n}</span></div><div class="idesc">${desc}</div></div>`;
   bagEl.querySelector('.bagbody').innerHTML =
     row('Bread', v.bread ? `${v.bread} ${v.bread === 1 ? 'loaf' : 'loaves'}` : 'none', 'Plain and filling. Warmed over a campfire it goes much further.') +
-    row('Berries', v.berries || 'none', 'Gathered along the way. A handful keeps you going; cooked, they do more.') +
+    FORAGE.map(f => row(f.title || f.name[1][0].toUpperCase() + f.name[1].slice(1), v[f.id] || 'none', f.desc || '')).join('') +
     row('Firewood', `${v.wood} of 6`, 'Three pieces are enough to make camp for a night.') +
-    row('Waterskin', `${'●'.repeat(sk)}${'○'.repeat(4 - sk)}`, 'Four good sips. Fill it at any well, spring or pond.') +
+    row('Waterskin', `${'●'.repeat(sk)}${'○'.repeat(4 - sk)}`, `Four good sips. ${WORLD.text.water || ''}`) +
     row('Journal', `${state.found.length} of ${POIS.length}`, 'Things you found away from the path. Read them on the map.');
   bagEl.querySelector('.bagfoot').textContent = `${(state.dist / 1000).toFixed(2)} km walked · ` + (pad.on ? 'X eat · Y drink · B close' : TOUCH ? '' : '1 eat · 2 drink · B close');
 }

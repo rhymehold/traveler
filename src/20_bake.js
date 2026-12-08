@@ -1,8 +1,22 @@
 
 /* ============================ vegetation placement ============================ */
 const keepOut = [...SITES.map(s => ({ x: s.x, z: s.z, r: s.clear ?? s.flat * 0.8 })), ...FOOT.map(f => ({ ...f, r: f.r + 3 }))];
-const forestAt = WORLD.forest, VEG = WORLD.vegetation;
-const veg = { round: [], poplar: [], bush: [], rock: [] };
+const forestAt = WORLD.forest, VEG = WORLD.vegetation, FORAGE = WORLD.forage || [];
+// Vegetation types: how each is placed (40_props.js adds its meshes). scale = [min, range] (a world may override per type in vegetation.scale);
+// pathGap = clearance from the path; collider(scale) = radius or 0; height(scale) = how tall it stands, for shade; ao = [radius, strength] of baked shade, × scale; trunk = shares the round-tree trunk mesh
+const VEG_TYPES = {
+  round: { scale: [0.75, 0.6], pathGap: 4.2, collider: sc => 0.45 * sc, height: sc => 8 * sc, ao: [4.2, 0.5], trunk: true },
+  poplar: { scale: [0.75, 0.6], pathGap: 4.2, collider: sc => 0.45 * sc, height: sc => 9 * sc, ao: [2.4, 0.4], trunk: true },
+  bush: { scale: [0.75, 0.6], pathGap: 2.6, ao: [1.8, 0.3] },
+  rock: { scale: [0.5, 1.2], pathGap: 2.2, collider: sc => sc > 0.9 ? sc * 0.9 : 0, height: sc => 1.5 * sc },
+  palm: { scale: [0.8, 0.45], pathGap: 3.6, collider: sc => 0.3 * sc, height: sc => 8 * sc, ao: [2.6, 0.35] },
+  cactus: { scale: [0.7, 0.6], pathGap: 2.6, collider: sc => 0.4 * sc, height: sc => 4 * sc, ao: [1.2, 0.25] },
+  scrub: { scale: [0.6, 0.7], pathGap: 2.0, ao: [1.1, 0.2] },
+  deadtree: { scale: [0.7, 0.6], pathGap: 3.6, collider: sc => 0.3 * sc, height: sc => 6 * sc, ao: [1.6, 0.2] },
+};
+// one list per type: the valley's four always exist (other code reads them), then the world's own (vegetation.types)
+const veg = Object.fromEntries([...new Set(['round', 'poplar', 'bush', 'rock', ...(VEG.types || [])])].map(k => [k, []]));
+const forageOn = Object.fromEntries([...FORAGE].reverse().map(f => [f.host, f]));   // the forage a host type carries (one per type)
 const taken = new Set();
 for (let i = 0; i < VEG.tries; i++) {
   const x = X0 + 15 + rand() * (WX - 30), z = Z0 + 15 + rand() * (WZ - 30), h = groundAt(x, z), s = slopeAt(x, z);
@@ -12,18 +26,18 @@ for (let i = 0; i < VEG.tries; i++) {
   const key = Math.floor(x / 3.4) + ',' + Math.floor(z / 3.4); if (taken.has(key)) continue;
   const type = VEG.pick(x, z, s);
   if (!type) continue;
-  if (pathDist(x, z) < (type === 'bush' ? 2.6 : type === 'rock' ? 2.2 : 4.2)) continue;
+  const T = VEG_TYPES[type]; if (!T) throw new Error('unknown vegetation type ' + type);
+  if (pathDist(x, z) < T.pathGap) continue;
   taken.add(key);
-  const sc = type === 'bush' ? 0.75 + rand() * 0.6 : type === 'rock' ? 0.5 + rand() * 1.2 : 0.75 + rand() * 0.6;
+  const [s0, sr] = VEG.scale?.[type] || T.scale, sc = s0 + rand() * sr;
   const it = { x, z, h, s: sc, rot: rand() * Math.PI * 2, c: rand(), v: Math.floor(rand() * 2) };
-  if (type === 'bush') { it.berry = rand() < 0.45; it.has = it.berry; }
-  veg[type].push(it);
-  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc, (type === 'poplar' ? 9 : 8) * sc);
-  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9, sc * 1.5);
+  const fo = forageOn[type]; if (fo) { it.forage = rand() < (typeof fo.chance === 'function' ? fo.chance(x, z) : fo.chance) ? fo : null; it.has = !!it.forage; }   // one rand() per host plant
+  (veg[type] ||= []).push(it);
+  const cr = T.collider?.(sc); if (cr) addCollider(x, z, cr, T.height?.(sc) || 0);   // height casts shade (shadeAt)
 }
-// Fallen branches for firewood, near trees
+// Fallen branches for firewood, near trees (vegetation.woodFrom: the types that drop it)
 const WOOD = [];
-for (const t of veg.round) {
+for (const t of (VEG.woodFrom || ['round']).flatMap(k => veg[k] || [])) {
   if (rand() > 0.22) continue;
   const a = rand() * Math.PI * 2, d = 2.4 + rand() * 2.5, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
   if (pathDist(x, z) < 1.5 || PONDS.some(p => dist2(x, z, p.x, p.z) < p.r * 1.3)) continue;
@@ -41,9 +55,7 @@ function splatAO(x, z, r, k) {
       const d = Math.hypot(ix - cx, iz - cz) / rc; if (d < 1) AO[iz * NX + ix] = Math.max(AO[iz * NX + ix], Math.pow(1 - d, 1.4) * k);
     }
 }
-veg.round.forEach(t => splatAO(t.x, t.z, 4.2 * t.s, 0.5));
-veg.poplar.forEach(t => splatAO(t.x, t.z, 2.4 * t.s, 0.4));
-veg.bush.forEach(t => splatAO(t.x, t.z, 1.8 * t.s, 0.3));
+for (const k in veg) { const a = VEG_TYPES[k].ao; if (a) veg[k].forEach(t => splatAO(t.x, t.z, a[0] * t.s, a[1])); }
 HOUSES.forEach(h => splatAO(h.x, h.z, Math.max(h.w, h.d) * 0.85, 0.35));
 for (const s of SITES) if (s.ao) splatAO(s.x, s.z, s.ao.r, s.ao.k);
 

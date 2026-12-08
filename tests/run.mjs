@@ -65,6 +65,9 @@ if (mode !== 'baseline') {
   ok('gather berries', r.lbl === 'gather berries' && r.berries >= 4, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.state.needs.food = 40; g.eat(); return { food: g.state.needs.food, bread: g.state.inv.bread }; });
   ok('eat bread', r.food === 70 && r.bread === 0, JSON.stringify(r));
+  r = await ev(p, () => { const g = _game, f = g.berryBushes[0].forage, n = g.state.needs, v = g.state.inv, was = [n.food, n.water]; f.water = 3; v[f.id] = 4; n.food = 80; n.water = 50;
+    g.eat(); delete f.water; const out = { food: n.food, water: n.water, left: v[f.id] }; [n.food, n.water] = was; return out; });
+  ok('eat gathered food (generic forage, water if it has some)', r.food === 100 && r.water === 59 && r.left === 1, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.state.needs.water = 40; g.drink(); return { water: g.state.needs.water, skin: g.state.inv.skin }; });
   ok('drink from waterskin', r.water === 68 && r.skin === 75, JSON.stringify(r));
   r = await ev(p, () => { const g = _game, w = g.WELLS[0]; g.player.pos.set(w.x + 2, 0, w.z); g.state.inv.skin = 0; const it = g.findInteract(); it.act(); return { skin: g.state.inv.skin }; });
@@ -89,6 +92,9 @@ if (mode !== 'baseline') {
   ok('make camp (3 wood, 30 minutes)', r.on && r.wood === 1 && r.min >= 19.5 * 60 && r.min < 19.6 * 60, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.player.pos.x = g.fire.x + 1.2; g.player.pos.z = g.fire.z; const it = g.findInteract(); const l = it && it.label; it && it.act(); return { l, food: g.state.needs.food, bread: g.state.inv.bread, berries: g.state.inv.berries }; });
   ok('cook a meal at the fire', r.l === 'cook a meal at the fire' && r.food === 100 && r.bread === 0 && r.berries === 4, JSON.stringify(r));
+  r = await ev(p, () => { const g = _game, f = g.berryBushes[0].forage, n = g.state.needs, v = g.state.inv; f.water = 2; v[f.id] = 2; n.food = 60; n.water = 50;
+    const it = g.findInteract(); it && it.act(); delete f.water; return { l: it && it.label, food: n.food, water: n.water, left: v[f.id] }; });
+  ok('cook gathered food (generic forage, water if it has some)', r.l === 'cook a meal at the fire' && r.food === 80 && r.water === 54 && r.left === 0, JSON.stringify(r));
   r = await ev(p, () => { const g = _game; g.player.pos.x = g.camp.x + 30; const it = g.findInteract(); return it && it.label; });
   ok('walking away offers to pack up', r === 'pack up your camp and travel on', r);
   await ev(p, () => { const g = _game; g.player.pos.x = g.camp.x + 2; g.findInteract(); g.rest(); });
