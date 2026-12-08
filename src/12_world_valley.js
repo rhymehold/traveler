@@ -80,9 +80,9 @@
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.4, len = 9 + rand() * 3, b = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.8, len, 7), barkMat);
         b.position.set(Math.cos(a) * len * 0.35, 13 + rand() * 2, Math.sin(a) * len * 0.35); b.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); tree.add(b); }
       tree.add(new THREE.Mesh(blobGeo({ count: 22, spread: 12, rad: 5.5, detail: 2, lift: 19, flatBottom: 0.55, lump: 0.5 }), swayMat({ color: 0x5d9a46 }, 0.02)));
-      scene.add(shadowed(tree)); addCollider(OLD.x, OLD.z, 4.5);
+      scene.add(shadowed(tree)); addCollider(OLD.x, OLD.z, 4.5, 32);
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 1, r = 13, x = OLD.x + Math.cos(a) * r, z = OLD.z + Math.sin(a) * r; if (pathDist(x, z) < 3) continue;
-        const st = menhir(1.3, 2.5 + rand() * 1.5, 0.8, i * 3.1); st.position.set(x, groundAt(x, z) - 0.3, z); st.rotation.y = -a; scene.add(shadowed(st)); addCollider(x, z, 0.9); }
+        const st = menhir(1.3, 2.5 + rand() * 1.5, 0.8, i * 3.1); st.position.set(x, groundAt(x, z) - 0.3, z); st.rotation.y = -a; scene.add(shadowed(st)); addCollider(x, z, 0.9, 3.5); }
     }
 
     // ---- Hollow Rock: craggy boulders under a great slab, open toward the valley
@@ -92,7 +92,7 @@
       for (let i = 0; i < 9; i++) {
         const a = open + Math.PI * (0.36 + i / 8 * 1.28), r = 6.4 + rand() * 0.6, x = Math.sin(a) * r, z = Math.cos(a) * r, s = 2.2 + rand() * 1.2;
         const b = new THREE.Mesh(rockGeo(i * 5.3, 0.3), rmat); b.scale.set(s * 1.1, s * (1.8 + rand() * 0.5), s); b.rotation.y = rand() * 6;
-        b.position.set(x, s * 1.3, z); g.add(b); addCollider(HOLLOW.x + x, HOLLOW.z + z, s * 1.0);
+        b.position.set(x, s * 1.3, z); g.add(b); addCollider(HOLLOW.x + x, HOLLOW.z + z, s * 1.0, s * 3);
       }
       const slab = new THREE.Mesh(rockGeo(77, 0.9), rmat); slab.scale.set(9.5, 1.8, 8.5); slab.rotation.y = open + 0.3;
       slab.position.set(-Math.sin(open) * 1.2, 8.0, -Math.cos(open) * 1.2); g.add(slab);
@@ -117,7 +117,7 @@
         const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 7.2, 0.06), toon('#f1e8d4')); cloth.position.set(1.0, 5.6, 0.1);
         arm.add(beam, cloth); sails.add(arm);
       }
-      mill.add(sails); scene.add(shadowed(mill)); addCollider(millSpot.x, millSpot.z, 3.7);
+      mill.add(sails); scene.add(shadowed(mill)); addCollider(millSpot.x, millSpot.z, 3.7, 15);
     }
 
     // ---- The Shrine of the Four Winds
@@ -139,7 +139,7 @@
         g.add(post, cap, glow); lanterns.push(glow);
       }
       scene.add(shadowed(g));
-      addCollider(SHRINE.x, SHRINE.z + 1.8, 2.0);
+      addCollider(SHRINE.x, SHRINE.z + 1.8, 2.0, 5);
       // wind ribbons on tall poles around the shrine
       const RIB = { top: [], t: [], side: [], phase: [], col: [] }, idx = [];
       const ribCols = ['#f1e8d4', '#e0b964', '#c4614a', '#7fa36a', '#5d6b80', '#d98fa0'].map(c => new THREE.Color(c));
@@ -321,7 +321,7 @@
         listening(p) {
           const g = at(p, -0.4); g.add(menhir(1.7, 5.8, 1.0, 4.4));
           for (const s of [-1, 1]) { const hole = new THREE.Mesh(new THREE.CircleGeometry(0.28, 14), new THREE.MeshBasicMaterial({ color: 0x1d1c1f })); hole.position.set(-0.05, 4.1, s * 0.47); if (s < 0) hole.rotation.y = Math.PI; g.add(hole); }
-          addCollider(p.x, p.z, 1.0); return g;
+          addCollider(p.x, p.z, 1.0, 5.8); return g;
         },
         statue(p) {
           const g = at(p, 0), mat = toon('#b9b2a2');
@@ -332,14 +332,14 @@
           const hood = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), mat); hood.position.set(0, 4.15, -0.05); fig.add(hood);
           const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.5, 4, 8), mat); arm.rotation.set(0, 0, 1.05); arm.position.set(0.85, 3.4, 0); fig.add(arm);
           const moss = new THREE.Mesh(blobGeo({ count: 3, spread: 0.6, rad: 0.45, lump: 0.1 }), swayMat({ color: 0x6f8a4c }, 0)); moss.position.set(0, 3.85, 0); moss.scale.set(1.2, 0.35, 1); fig.add(moss);
-          addCollider(p.x, p.z, 1.2); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * 2.8, p.z - s * 2.8, 1.0); return g;
+          addCollider(p.x, p.z, 1.2, 1.4); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * 2.8, p.z - s * 2.8, 1.0, 4); return g;
         },
         spring(p) {
           const g = at(p, -0.3), rmat = new THREE.MeshToonMaterial({ gradientMap: gradTex, vertexColors: true });
           for (let i = 0; i < 5; i++) { const r = new THREE.Mesh(rockGeo(i * 2.7 + 40, 0.7), rmat); const a = Math.PI * (0.6 + i * 0.2), s = 1.2 + rand() * 0.8; r.scale.set(s, s * 1.3, s); r.position.set(Math.cos(a) * 2.2, s * 0.6, Math.sin(a) * 2.2); g.add(r); }
           const basin = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.7, 16, 1, true), toon('#a99f8a')); basin.material.side = THREE.DoubleSide; basin.position.y = 0.5; g.add(basin);
           const water = new THREE.Mesh(new THREE.CircleGeometry(0.95, 16).rotateX(-Math.PI / 2), new THREE.MeshToonMaterial({ color: 0x4f9ab0, gradientMap: gradTex, emissive: 0x1d4a5a })); water.position.y = 0.72; g.add(water);
-          addCollider(p.x, p.z, 1.0); return g;
+          addCollider(p.x, p.z, 1.0, 2); return g;
         },
         bench(p) {
           const g = at(p, -0.2);
@@ -350,7 +350,7 @@
           const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.4, 0.06), wood); back.position.set(0, 0.85, -0.22); back.rotation.x = -0.15; g.add(back);
           for (const sx of [-0.75, 0.75]) for (const sz of [-0.15, 0.15]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), wood); l.position.set(sx, 0.25, sz); g.add(l); }
           g.rotation.y = p.rot + Math.PI;   // the bench faces away from the path, out over the valley
-          const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y); addCollider(p.x - s * 2.75, p.z - c * 2.75, 0.6);
+          const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y); addCollider(p.x - s * 2.75, p.z - c * 2.75, 0.6, 10);
           return g;
         },
         grave(p) {
@@ -368,7 +368,7 @@
           const beam = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 4.5), toon('#6e5038')); beam.rotation.set(0.25, 0.4, 0); beam.position.set(0.5, 0.9, -0.3);
           p.loaf = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), toon('#c9a060')); p.loaf.scale.set(1.4, 0.8, 1); p.loaf.position.set(-1.9, 1.0, -1.6);
           g.add(w1, w2, w3, beam, p.loaf);
-          const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x - s * 2.2, p.z - c * 2.2, 0.9); addCollider(p.x - c * 2.2, p.z + s * 2.2, 0.7); return g;
+          const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x - s * 2.2, p.z - c * 2.2, 0.9, 1.8); addCollider(p.x - c * 2.2, p.z + s * 2.2, 0.7, 1.4); return g;
         },
         chimes(p) {
           const g = at(p, -0.3), dead = toon('#7a6a5a');
@@ -388,7 +388,7 @@
         },
         chapel(p) {
           const g = at(p, -0.6), m = toon('#c9c0aa');
-          const wall = (x, z, w, d, h) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, h / 2, z); g.add(b); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * x + s * z, p.z - s * x + c * z, Math.max(w, d) / 2 * 0.6); };
+          const wall = (x, z, w, d, h) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, h / 2, z); g.add(b); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * x + s * z, p.z - s * x + c * z, Math.max(w, d) / 2 * 0.6, h); };
           wall(0, -4, 7, 0.7, 4.5); wall(-3.5, 0, 0.7, 8, 3.2); wall(3.5, -1.5, 0.7, 5, 2.4); wall(-2.3, 4, 2.4, 0.7, 2.6); wall(2.6, 4, 1.6, 0.7, 1.2);
           const gable = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 3), m); gable.rotation.set(Math.PI / 2, 0, 0); gable.scale.set(1, 0.18, 1); gable.position.set(0, 5.4, -4); g.add(gable);
           const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(0.2 + 0.75 * Math.pow(t, 1.6) + (t > 0.9 ? 0.1 : 0), -t * 1.7)); }

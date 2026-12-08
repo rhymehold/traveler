@@ -18,8 +18,8 @@ for (let i = 0; i < VEG.tries; i++) {
   const it = { x, z, h, s: sc, rot: rand() * Math.PI * 2, c: rand(), v: Math.floor(rand() * 2) };
   if (type === 'bush') { it.berry = rand() < 0.45; it.has = it.berry; }
   veg[type].push(it);
-  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc);
-  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9);
+  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc, (type === 'poplar' ? 9 : 8) * sc);
+  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9, sc * 1.5);
 }
 // Fallen branches for firewood, near trees
 const WOOD = [];

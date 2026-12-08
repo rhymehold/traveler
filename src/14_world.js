@@ -101,10 +101,11 @@ const pondAt = (x, z, k = 1) => PONDS.find(p => dist2(x, z, p.x, p.z) < p.r * k)
 
 /* ============================ colliders ============================ */
 const COLL = 8, collGrid = new Map();
-function addCollider(x, z, r) {
-  const c = { x, z, r };
-  for (let gx = Math.floor((x - r) / COLL); gx <= Math.floor((x + r) / COLL); gx++)
-    for (let gz = Math.floor((z - r) / COLL); gz <= Math.floor((z + r) / COLL); gz++) {
+// h = height above the ground (0 = no shade); shadeAt (75_player.js) treats each collider as a column of radius max(r, 0.3 h), so a tree's canopy shades
+function addCollider(x, z, r, h = 0) {
+  const c = { x, z, r, h, y: h ? groundAt(x, z) : 0 }, R = Math.max(r, 0.3 * h);
+  for (let gx = Math.floor((x - R) / COLL); gx <= Math.floor((x + R) / COLL); gx++)
+    for (let gz = Math.floor((z - R) / COLL); gz <= Math.floor((z + R) / COLL); gz++) {
       const k = gx + ',' + gz; if (!collGrid.has(k)) collGrid.set(k, []); collGrid.get(k).push(c);
     }
 }

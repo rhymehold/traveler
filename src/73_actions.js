@@ -53,7 +53,7 @@ function rest() {
     state.gameMin = target;
     state.needs.food = Math.max(R.needsFloor, state.needs.food - hrs * TUNING.hunger.walking * R.needsFactor);
     state.needs.water = Math.max(R.needsFloor, state.needs.water - hrs * TUNING.thirst.walking * R.needsFactor);
-    state.needs.warmth = Math.max(state.needs.warmth, R.warmthAfter); state.faint = 0;
+    state.needs.warmth = clamp(Math.max(state.needs.warmth, R.warmthAfter), ...TUNING.warmth.comfort); state.faint = 0;
     let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
     if (atCamp) {   // a night in the wild is not a night at the inn
       const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;

@@ -39,6 +39,13 @@
   .fill { height: 100%; width: 50%; transition: width .5s; }
   .need.low { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
+  /* warmth: one centred bar, cold on the left, heat on the right, the comfort band in the middle; the marker drifts out of it */
+  #n-warmth { width: 128px; } .wbar { display: flex; align-items: center; gap: 4px; margin-top: 1px; }
+  .wbar i { font-style: normal; font-size: 10px; line-height: 9px; opacity: .85; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif; }
+  .wbar .bar { flex: 1; position: relative; overflow: visible; margin-top: 0; }
+  .wbar .zone { position: absolute; top: 0; bottom: 0; left: 35%; width: 30%; background: rgba(251,246,233,.4); }
+  .wbar .fill { position: absolute; top: 0; left: 35%; width: 0; border-radius: 3px; transition: left .5s, width .5s; }
+  .wbar .mark { position: absolute; top: -3px; left: 50%; width: 3px; height: 11px; margin-left: -1.5px; border-radius: 2px; background: #fbf6e9; box-shadow: 0 0 3px rgba(0,0,0,.55); transition: left .5s, background .5s; }
   #prompt { left: 50%; top: 57%; transform: translateX(-50%); font-size: 16px; text-align: center; line-height: 1.6; }
   #prompt b { font-style: normal; font-weight: normal; border: 1px solid rgba(251,246,233,.7); border-radius: 3px; padding: 0 5px; margin-right: 4px; }
   #toast { left: 50%; top: 8%; transform: translateX(-50%); font-size: 19px; text-align: center; max-width: 40em; opacity: 0; }
@@ -74,7 +81,7 @@
   #t-top { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
   #t-follow { left: 50%; transform: translateX(-50%); bottom: 64px; }
   body.touch #hud { top: 10px; bottom: auto; left: calc(14px + env(safe-area-inset-left)); font-size: 13px; }
-  body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; }
+  body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; } body.touch #n-warmth { width: 100px; }
   body.touch #prompt, body.touch #dot { display: none; }
   body.touch #toast { font-size: 15px; top: 16%; max-width: 70vw; }
   body.touch #lore { bottom: 120px; width: 70vw; } body.touch #lore p { font-size: 13px; }
@@ -105,7 +112,7 @@
 <div id="needs">
   <div class="need" id="n-food">food<div class="bar"><div class="fill" style="background:#e0b964"></div></div></div>
   <div class="need" id="n-water">water<div class="bar"><div class="fill" style="background:#7fd0d0"></div></div></div>
-  <div class="need" id="n-warmth">warmth<div class="bar"><div class="fill" style="background:#e8977a"></div></div></div>
+  <div class="need" id="n-warmth">warmth<div class="wbar"><i>&#x2744;&#xFE0E;</i><div class="bar"><div class="zone"></div><div class="fill"></div><div class="mark"></div></div><i>&#x2600;&#xFE0E;</i></div></div>
 </div>
 <div id="fade"></div>
 <div id="touch"><div id="pad"></div><div id="stick"><div id="knob"></div></div>
@@ -246,9 +253,9 @@ const WORLDS = {};
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.4, len = 9 + rand() * 3, b = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.8, len, 7), barkMat);
         b.position.set(Math.cos(a) * len * 0.35, 13 + rand() * 2, Math.sin(a) * len * 0.35); b.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9); tree.add(b); }
       tree.add(new THREE.Mesh(blobGeo({ count: 22, spread: 12, rad: 5.5, detail: 2, lift: 19, flatBottom: 0.55, lump: 0.5 }), swayMat({ color: 0x5d9a46 }, 0.02)));
-      scene.add(shadowed(tree)); addCollider(OLD.x, OLD.z, 4.5);
+      scene.add(shadowed(tree)); addCollider(OLD.x, OLD.z, 4.5, 32);
       for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 1, r = 13, x = OLD.x + Math.cos(a) * r, z = OLD.z + Math.sin(a) * r; if (pathDist(x, z) < 3) continue;
-        const st = menhir(1.3, 2.5 + rand() * 1.5, 0.8, i * 3.1); st.position.set(x, groundAt(x, z) - 0.3, z); st.rotation.y = -a; scene.add(shadowed(st)); addCollider(x, z, 0.9); }
+        const st = menhir(1.3, 2.5 + rand() * 1.5, 0.8, i * 3.1); st.position.set(x, groundAt(x, z) - 0.3, z); st.rotation.y = -a; scene.add(shadowed(st)); addCollider(x, z, 0.9, 3.5); }
     }
 
     // ---- Hollow Rock: craggy boulders under a great slab, open toward the valley
@@ -258,7 +265,7 @@ const WORLDS = {};
       for (let i = 0; i < 9; i++) {
         const a = open + Math.PI * (0.36 + i / 8 * 1.28), r = 6.4 + rand() * 0.6, x = Math.sin(a) * r, z = Math.cos(a) * r, s = 2.2 + rand() * 1.2;
         const b = new THREE.Mesh(rockGeo(i * 5.3, 0.3), rmat); b.scale.set(s * 1.1, s * (1.8 + rand() * 0.5), s); b.rotation.y = rand() * 6;
-        b.position.set(x, s * 1.3, z); g.add(b); addCollider(HOLLOW.x + x, HOLLOW.z + z, s * 1.0);
+        b.position.set(x, s * 1.3, z); g.add(b); addCollider(HOLLOW.x + x, HOLLOW.z + z, s * 1.0, s * 3);
       }
       const slab = new THREE.Mesh(rockGeo(77, 0.9), rmat); slab.scale.set(9.5, 1.8, 8.5); slab.rotation.y = open + 0.3;
       slab.position.set(-Math.sin(open) * 1.2, 8.0, -Math.cos(open) * 1.2); g.add(slab);
@@ -283,7 +290,7 @@ const WORLDS = {};
         const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 7.2, 0.06), toon('#f1e8d4')); cloth.position.set(1.0, 5.6, 0.1);
         arm.add(beam, cloth); sails.add(arm);
       }
-      mill.add(sails); scene.add(shadowed(mill)); addCollider(millSpot.x, millSpot.z, 3.7);
+      mill.add(sails); scene.add(shadowed(mill)); addCollider(millSpot.x, millSpot.z, 3.7, 15);
     }
 
     // ---- The Shrine of the Four Winds
@@ -305,7 +312,7 @@ const WORLDS = {};
         g.add(post, cap, glow); lanterns.push(glow);
       }
       scene.add(shadowed(g));
-      addCollider(SHRINE.x, SHRINE.z + 1.8, 2.0);
+      addCollider(SHRINE.x, SHRINE.z + 1.8, 2.0, 5);
       // wind ribbons on tall poles around the shrine
       const RIB = { top: [], t: [], side: [], phase: [], col: [] }, idx = [];
       const ribCols = ['#f1e8d4', '#e0b964', '#c4614a', '#7fa36a', '#5d6b80', '#d98fa0'].map(c => new THREE.Color(c));
@@ -487,7 +494,7 @@ const WORLDS = {};
         listening(p) {
           const g = at(p, -0.4); g.add(menhir(1.7, 5.8, 1.0, 4.4));
           for (const s of [-1, 1]) { const hole = new THREE.Mesh(new THREE.CircleGeometry(0.28, 14), new THREE.MeshBasicMaterial({ color: 0x1d1c1f })); hole.position.set(-0.05, 4.1, s * 0.47); if (s < 0) hole.rotation.y = Math.PI; g.add(hole); }
-          addCollider(p.x, p.z, 1.0); return g;
+          addCollider(p.x, p.z, 1.0, 5.8); return g;
         },
         statue(p) {
           const g = at(p, 0), mat = toon('#b9b2a2');
@@ -498,14 +505,14 @@ const WORLDS = {};
           const hood = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), mat); hood.position.set(0, 4.15, -0.05); fig.add(hood);
           const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.5, 4, 8), mat); arm.rotation.set(0, 0, 1.05); arm.position.set(0.85, 3.4, 0); fig.add(arm);
           const moss = new THREE.Mesh(blobGeo({ count: 3, spread: 0.6, rad: 0.45, lump: 0.1 }), swayMat({ color: 0x6f8a4c }, 0)); moss.position.set(0, 3.85, 0); moss.scale.set(1.2, 0.35, 1); fig.add(moss);
-          addCollider(p.x, p.z, 1.2); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * 2.8, p.z - s * 2.8, 1.0); return g;
+          addCollider(p.x, p.z, 1.2, 1.4); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * 2.8, p.z - s * 2.8, 1.0, 4); return g;
         },
         spring(p) {
           const g = at(p, -0.3), rmat = new THREE.MeshToonMaterial({ gradientMap: gradTex, vertexColors: true });
           for (let i = 0; i < 5; i++) { const r = new THREE.Mesh(rockGeo(i * 2.7 + 40, 0.7), rmat); const a = Math.PI * (0.6 + i * 0.2), s = 1.2 + rand() * 0.8; r.scale.set(s, s * 1.3, s); r.position.set(Math.cos(a) * 2.2, s * 0.6, Math.sin(a) * 2.2); g.add(r); }
           const basin = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.7, 16, 1, true), toon('#a99f8a')); basin.material.side = THREE.DoubleSide; basin.position.y = 0.5; g.add(basin);
           const water = new THREE.Mesh(new THREE.CircleGeometry(0.95, 16).rotateX(-Math.PI / 2), new THREE.MeshToonMaterial({ color: 0x4f9ab0, gradientMap: gradTex, emissive: 0x1d4a5a })); water.position.y = 0.72; g.add(water);
-          addCollider(p.x, p.z, 1.0); return g;
+          addCollider(p.x, p.z, 1.0, 2); return g;
         },
         bench(p) {
           const g = at(p, -0.2);
@@ -516,7 +523,7 @@ const WORLDS = {};
           const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.4, 0.06), wood); back.position.set(0, 0.85, -0.22); back.rotation.x = -0.15; g.add(back);
           for (const sx of [-0.75, 0.75]) for (const sz of [-0.15, 0.15]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), wood); l.position.set(sx, 0.25, sz); g.add(l); }
           g.rotation.y = p.rot + Math.PI;   // the bench faces away from the path, out over the valley
-          const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y); addCollider(p.x - s * 2.75, p.z - c * 2.75, 0.6);
+          const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y); addCollider(p.x - s * 2.75, p.z - c * 2.75, 0.6, 10);
           return g;
         },
         grave(p) {
@@ -534,7 +541,7 @@ const WORLDS = {};
           const beam = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 4.5), toon('#6e5038')); beam.rotation.set(0.25, 0.4, 0); beam.position.set(0.5, 0.9, -0.3);
           p.loaf = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), toon('#c9a060')); p.loaf.scale.set(1.4, 0.8, 1); p.loaf.position.set(-1.9, 1.0, -1.6);
           g.add(w1, w2, w3, beam, p.loaf);
-          const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x - s * 2.2, p.z - c * 2.2, 0.9); addCollider(p.x - c * 2.2, p.z + s * 2.2, 0.7); return g;
+          const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x - s * 2.2, p.z - c * 2.2, 0.9, 1.8); addCollider(p.x - c * 2.2, p.z + s * 2.2, 0.7, 1.4); return g;
         },
         chimes(p) {
           const g = at(p, -0.3), dead = toon('#7a6a5a');
@@ -554,7 +561,7 @@ const WORLDS = {};
         },
         chapel(p) {
           const g = at(p, -0.6), m = toon('#c9c0aa');
-          const wall = (x, z, w, d, h) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, h / 2, z); g.add(b); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * x + s * z, p.z - s * x + c * z, Math.max(w, d) / 2 * 0.6); };
+          const wall = (x, z, w, d, h) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, h / 2, z); g.add(b); const c = Math.cos(p.rot), s = Math.sin(p.rot); addCollider(p.x + c * x + s * z, p.z - s * x + c * z, Math.max(w, d) / 2 * 0.6, h); };
           wall(0, -4, 7, 0.7, 4.5); wall(-3.5, 0, 0.7, 8, 3.2); wall(3.5, -1.5, 0.7, 5, 2.4); wall(-2.3, 4, 2.4, 0.7, 2.6); wall(2.6, 4, 1.6, 0.7, 1.2);
           const gable = new THREE.Mesh(new THREE.ConeGeometry(3.6, 2.2, 3), m); gable.rotation.set(Math.PI / 2, 0, 0); gable.scale.set(1, 0.18, 1); gable.position.set(0, 5.4, -4); g.add(gable);
           const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(0.2 + 0.75 * Math.pow(t, 1.6) + (t > 0.9 ? 0.1 : 0), -t * 1.7)); }
@@ -758,10 +765,11 @@ const pondAt = (x, z, k = 1) => PONDS.find(p => dist2(x, z, p.x, p.z) < p.r * k)
 
 /* ============================ colliders ============================ */
 const COLL = 8, collGrid = new Map();
-function addCollider(x, z, r) {
-  const c = { x, z, r };
-  for (let gx = Math.floor((x - r) / COLL); gx <= Math.floor((x + r) / COLL); gx++)
-    for (let gz = Math.floor((z - r) / COLL); gz <= Math.floor((z + r) / COLL); gz++) {
+// h = height above the ground (0 = no shade); shadeAt (75_player.js) treats each collider as a column of radius max(r, 0.3 h), so a tree's canopy shades
+function addCollider(x, z, r, h = 0) {
+  const c = { x, z, r, h, y: h ? groundAt(x, z) : 0 }, R = Math.max(r, 0.3 * h);
+  for (let gx = Math.floor((x - R) / COLL); gx <= Math.floor((x + R) / COLL); gx++)
+    for (let gz = Math.floor((z - R) / COLL); gz <= Math.floor((z + R) / COLL); gz++) {
       const k = gx + ',' + gz; if (!collGrid.has(k)) collGrid.set(k, []); collGrid.get(k).push(c);
     }
 }
@@ -856,8 +864,8 @@ for (let i = 0; i < VEG.tries; i++) {
   const it = { x, z, h, s: sc, rot: rand() * Math.PI * 2, c: rand(), v: Math.floor(rand() * 2) };
   if (type === 'bush') { it.berry = rand() < 0.45; it.has = it.berry; }
   veg[type].push(it);
-  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc);
-  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9);
+  if (type === 'round' || type === 'poplar') addCollider(x, z, 0.45 * sc, (type === 'poplar' ? 9 : 8) * sc);
+  if (type === 'rock' && sc > 0.9) addCollider(x, z, sc * 0.9, sc * 1.5);
 }
 // Fallen branches for firewood, near trees
 const WOOD = [];
@@ -1449,7 +1457,7 @@ function cottage(h) {
   }
   scene.add(shadowed(g));
   const ca = Math.cos(h.rot), sa = Math.sin(h.rot);
-  for (const s of [-1, 0, 1]) addCollider(h.x + ca * s * h.w * 0.3, h.z - sa * s * h.w * 0.3, h.d / 2 + 0.2);
+  for (const s of [-1, 0, 1]) addCollider(h.x + ca * s * h.w * 0.3, h.z - sa * s * h.w * 0.3, h.d / 2 + 0.2, 6);
 }
 HOUSES.forEach(cottage);
 
@@ -1461,7 +1469,7 @@ function well(w) {
   g.add(ring, water, roof);
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.4, 0.15), toon('#6e5038')); p.position.set(s * 1.1, 1.4, 0); g.add(p); }
   const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.3, 8), toon('#8a6644')); bucket.position.set(0.5, 1.15, 0.6); g.add(bucket);
-  scene.add(shadowed(g)); addCollider(w.x, w.z, 1.3);
+  scene.add(shadowed(g)); addCollider(w.x, w.z, 1.3, 3.4);
 }
 WELLS.forEach(well);
 function basket(b) {
@@ -1471,7 +1479,7 @@ function basket(b) {
   const bk = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.3, 10), toon('#b89b5e')); bk.position.set(-0.2, 1.04, 0); g.add(bk);
   b.loaves = [];
   for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), toon('#c98b4a')); l.scale.set(1.4, 0.8, 1); l.position.set(-0.32 + i * 0.13, 1.22, (i - 1) * 0.1); g.add(l); b.loaves.push(l); }
-  scene.add(shadowed(g)); addCollider(b.x, b.z, 0.7);
+  scene.add(shadowed(g)); addCollider(b.x, b.z, 0.7, 1.2);
 }
 BASKETS.forEach(basket);
 
@@ -2083,16 +2091,20 @@ const TUNING_DEFAULT = {
   clock: { minutesPerSecond: 0.5, startHour: 7.5 },           // 1 real minute = 30 game minutes; a day lasts 48 real minutes
   walk: { speed: 1.9, stride: 3.0, eye: 1.65, jump: 4.2,      // metres per second
     uphillSlow: 0.9, minUphillFactor: 0.5, faintSlow: 0.45, wading: 0.55 },
-  start: { food: 75, water: 85, warmth: 80, bread: 1 },
+  start: { food: 75, water: 85, warmth: 58, bread: 1 },
   hunger: { walking: 4.5, still: 3.0 }, thirst: { walking: 7.0, still: 4.5, hotSun: 0.3 }, strideCost: 1.35,
-  warmth: { night: 30, day: 82, altitude: 35, wading: 25, cloud: 10, rain: 32, wind: 14,  // targets the body drifts toward
-    shelter: 68, tentShield: 0.6, fireRain: 30, fireRainInTent: 12, fireWind: 10, warmUp: 22, coolDown: 12 },
+  // Warmth: 0 = the cold kills you, 100 = the heat does; comfort is the band in between. The body drifts toward a target:
+  // night↔day air by sun height, minus chill (altitude, wading, cloud/rain/wind; by day the first `dayBuffer` of it is absorbed by the mild air),
+  // plus `sunHeat` in clear midday sun when not in shade (shade cools a little more). Shelters and the fire pull you toward comfort.
+  warmth: { comfort: [35, 65], night: 30, day: 60, dayBuffer: 22, altitude: 35, wading: 25, cloud: 10, rain: 32, wind: 14,
+    sunHeat: 8, shadeCool: 2, shelter: 55, tentShield: 0.6, fire: 62, fireRain: 9, fireRainInTent: 4, fireWind: 4,
+    warmUp: 22, coolDown: 12, heatUp: 6, heatThirst: 2 },
   faint: { seconds: 150, recover: 40 },                       // real seconds with an empty need before the journey ends
   food: { bread: 30, berry: 7, cookedBread: 42, cookedBerry: 10, cookWarmth: 6 },
   water: { sip: 25, sipGain: 28 },
   carry: { berries: 12, wood: 6, bread: 4 },
-  rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 78,
-    campStormWarmth: 42, campStormFood: 6, campRainWarmth: 62 },
+  rest: { napHours: 2, sleepAfterHour: 16, wakeHour: 6.5, needsFactor: 0.35, needsFloor: 8, warmthAfter: 58,
+    campStormWarmth: 42, campStormFood: 6, campRainWarmth: 50 },
   camp: { wood: 3, setupMinutes: 30, fireHours: 14, fireRadius: 7, tentRadius: 5, restRadius: 8, askDistance: 22, packDistance: 45 },
 };
 // a world can override any of these (WORLD.tuning, same shape, only the numbers that differ)
@@ -2129,7 +2141,7 @@ const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
 const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
   return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
-    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted };
+    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1 };
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
 function writeSuspend() {
@@ -2145,7 +2157,8 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', writeSuspend);
 function loadSave(s) {
-  Object.assign(state.needs, s.needs); Object.assign(state.inv, s.inv); state.gameMin = s.gameMin; state.dist = s.dist; state.lastSite = s.site; state.found = s.found || [];
+  Object.assign(state.needs, s.needs); if (!s.heat) state.needs.warmth = Math.min(state.needs.warmth, TUNING.warmth.comfort[1]);   // older saves stored warmth on the cold-only scale
+  Object.assign(state.inv, s.inv); state.gameMin = s.gameMin; state.dist = s.dist; state.lastSite = s.site; state.found = s.found || [];
   state.seen = s.seen || {};
   const today = Math.floor(state.gameMin / 1440);
   BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });
@@ -2285,12 +2298,19 @@ document.addEventListener('pointerlockchange', () => {
   pauseCard();
 });
 const needEls = ['food', 'water', 'warmth'].map(n => ({ n, el: $('n-' + n), fill: $('n-' + n).querySelector('.fill') }));
+const wMark = $('n-warmth').querySelector('.mark'), wFill = $('n-warmth').querySelector('.fill'), wZone = $('n-warmth').querySelector('.zone');
+wZone.style.left = TUNING.warmth.comfort[0] + '%'; wZone.style.width = TUNING.warmth.comfort[1] - TUNING.warmth.comfort[0] + '%';
 let hudOn = true;
 function updateHud(promptText) {
   const show = hudOn && state.started && !state.over && !state.done;
   for (const e of [hud, $('needs'), promptEl]) e.style.opacity = show ? 1 : 0;
   hud.innerHTML = timeLabel() + (siteHere() ? `<br><span style="opacity:.75">${capital(siteHere().name)} · a safe place</span>` : '');
-  for (const { n, el, fill } of needEls) { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
+  for (const { n, el, fill } of needEls) if (n !== 'warmth') { fill.style.width = state.needs[n] + '%'; el.classList.toggle('low', state.needs[n] < 22); }
+  // warmth: the marker sits in the comfort band when all is well; outside it a blue (cold) or red (heat) fill reaches from the band's edge to it
+  const w = state.needs.warmth, [lo, hi] = TUNING.warmth.comfort, edge = w < lo ? lo : w > hi ? hi : w;
+  wMark.style.left = w + '%'; wMark.style.background = w < lo ? '#9cc4ee' : w > hi ? '#ef7f5e' : '#fbf6e9';
+  wFill.style.left = Math.min(w, edge) + '%'; wFill.style.width = Math.abs(w - edge) + '%'; wFill.style.background = w < lo ? '#7fb0e0' : '#e8775a';
+  $('n-warmth').classList.toggle('low', w < 22 || w > 80);
   promptEl.innerHTML = promptText || '';
 }
 const capital = s => s[0].toUpperCase() + s.slice(1);
@@ -2362,7 +2382,7 @@ function renderBag() {
 function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
 function gameOver(cause) {
   state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  const msg = { warmth: 'The cold crept in, and you could not shake it.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
+  const msg = { warmth: 'The cold crept in, and you could not shake it.', heat: 'The heat was too much for you.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
   fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
   endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);
@@ -2433,7 +2453,7 @@ function rest() {
     state.gameMin = target;
     state.needs.food = Math.max(R.needsFloor, state.needs.food - hrs * TUNING.hunger.walking * R.needsFactor);
     state.needs.water = Math.max(R.needsFloor, state.needs.water - hrs * TUNING.thirst.walking * R.needsFactor);
-    state.needs.warmth = Math.max(state.needs.warmth, R.warmthAfter); state.faint = 0;
+    state.needs.warmth = clamp(Math.max(state.needs.warmth, R.warmthAfter), ...TUNING.warmth.comfort); state.faint = 0;
     let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
     if (atCamp) {   // a night in the wild is not a night at the inn
       const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;
@@ -2534,35 +2554,57 @@ function updatePlayer(dt) {
   camera.rotation.set(player.pitch, player.yaw, moving ? Math.sin(bobT * 0.5) * 0.004 : 0, 'YXZ');
 }
 
+/* ============================ shade ============================ */
+// How much the sun is hidden at a point (0–1): a few steps toward the sun against the collider columns (radius max(r, 0.3 h)), then a short march over the terrain
+// (ridges, canyon walls, dunes). A rock overhang (site.cover) shades fully, the tent mostly. No shade without sun.
+const SHADE_NEAR = [1, 2.5, 5, 9], SHADE_FAR = [4, 10, 22, 45];
+function shadeAt(x, z, y) {
+  if (sunElev <= 0.02) return 0;
+  if (SITES.some(s => s.cover && dist2(x, z, s.x, s.z) < s.r)) return 1;
+  const hl = Math.hypot(sunDir.x, sunDir.z), dx = sunDir.x / hl, dz = sunDir.z / hl, k = sunDir.y / hl;
+  for (const d of SHADE_NEAR) { const px = x + dx * d, pz = z + dz * d, py = y + d * k;
+    for (const c of collGrid.get(Math.floor(px / COLL) + ',' + Math.floor(pz / COLL)) || []) if (c.h && py < c.y + c.h && dist2(px, pz, c.x, c.z) < Math.max(c.r, 0.3 * c.h)) return 1; }
+  for (const d of SHADE_FAR) if (groundAt(x + dx * d, z + dz * d) > y + d * k) return 1;
+  return camp.on && dist2(x, z, camp.x, camp.z) < TUNING.camp.tentRadius ? 0.8 : 0;
+}
+
 /* ============================ needs ============================ */
 const warned = {};
+let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the grade pass; shade is smoothed, sampled every 0.3 s
 function updateNeeds(dtGame, dtReal) {
   if (!state.started && !PREVIEW) return;
-  const T = TUNING, Wm = T.warmth;
+  const T = TUNING, Wm = T.warmth, [lo, hi] = Wm.comfort;
   const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? T.strideCost : 1;
-  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev);
+  if ((shadeT -= dtReal) <= 0) { shadeT = 0.3; shadeRaw = shadeAt(player.pos.x, player.pos.z, player.pos.y + 1.2); }
+  shade += (shadeRaw - shade) * Math.min(1, dtReal * 1.5);
+  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * smooth(0.4, 0.95, sunElev);
   n.food = Math.max(0, n.food - hrs * (moving ? T.hunger.walking : T.hunger.still) * strideF);
-  n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm));
-  // warmth drifts toward a target set by the sun, altitude, getting wet, the weather, shelter and fire
-  const s = siteHere(), alt = smooth(80, 250, player.pos.y) * Wm.altitude;
-  const pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? Wm.wading : 0;
-  const weatherCold = Wm.cloud * W.cover + Wm.rain * W.rain + Wm.wind * Math.max(0, W.wind - 1);
-  let target = lerp(Wm.night, Wm.day, smooth(-0.1, 0.5, sunElev)) - alt - wet;
-  target = s ? Math.max(target, Wm.shelter) : target - weatherCold;
+  n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm) * (1 + Wm.heatThirst * heatF));
+  // warmth drifts toward a target: the air (night↔day), less the chill of altitude, wading and weather, plus the midday sun unless you are in shade;
+  // shelters and the fire pull you toward comfort
+  const s = siteHere(), pond = pondAt(player.pos.x, player.pos.z, 1.0), wet = pond && player.pos.y < pond.level - 0.3 ? Wm.wading : 0;
   const inTent = camp.on && dist2(player.pos.x, player.pos.z, camp.x, camp.z) < T.camp.tentRadius;
-  if (inTent) target += weatherCold * Wm.tentShield;
-  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < T.camp.fireRadius) target = 100 - (inTent ? Wm.fireRainInTent : Wm.fireRain) * W.rain - Wm.fireWind * Math.max(0, W.wind - 1.3);
-  const diff = target - n.warmth, rate = diff > 0 ? Wm.warmUp : Wm.coolDown;
+  const weatherCold = Wm.cloud * W.cover + Wm.rain * W.rain + Wm.wind * Math.max(0, W.wind - 1), dayF = smooth(-0.1, 0.5, sunElev);
+  const chill = smooth(80, 250, player.pos.y) * Wm.altitude + wet + (s ? 0 : weatherCold * (inTent ? 1 - Wm.tentShield : 1));
+  let target = lerp(Wm.night, Wm.day, dayF) - Math.max(0, chill - Wm.dayBuffer * dayF) + midSun * (Wm.sunHeat * (1 - shade) - Wm.shadeCool * shade);
+  if (s) target = clamp(target, Wm.shelter, hi);
+  if (fire.on && dist2(player.pos.x, player.pos.z, fire.x, fire.z) < T.camp.fireRadius) target = Math.max(target, Math.min(hi, Wm.fire - (inTent ? Wm.fireRainInTent : Wm.fireRain) * W.rain - Wm.fireWind * Math.max(0, W.wind - 1.3)));
+  // warming into heat is slow; shedding heat is as quick as warming up
+  const diff = target - n.warmth, rate = diff > 0 ? (n.warmth >= hi ? Wm.heatUp : Wm.warmUp) : (n.warmth > hi ? Wm.warmUp : Wm.coolDown);
   n.warmth = clamp(n.warmth + Math.sign(diff) * Math.min(Math.abs(diff), rate * hrs), 0, 100);
+  heatF = clamp((n.warmth - hi) / (100 - hi), 0, 1);
   // gentle warnings
   const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
   for (const k of ['food', 'water', 'warmth']) {
     if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? `You are getting hungry. ${ctl('eat')}.` : `Your throat is dry. ${ctl('drink')}, or find water.`);
-    if (n[k] < 45 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
+    if (n[k] < lo + 5 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
     if (n[k] < 22 && !warned[k + 1]) { warned[k + 1] = true; toast(words[k][0]); } if (n[k] > 35) warned[k + 1] = false;
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
   }
-  const empty = ['warmth', 'water', 'food'].find(k => n[k] <= 0);
+  if (n.warmth > hi + 7) hint('h-heat', 'You are getting warm. Shade, or the cooler hours, will ease it.');
+  if (n.warmth > 80 && !warned.heat1) { warned.heat1 = true; toast('You are getting too hot. Find shade.'); } if (n.warmth < 74) warned.heat1 = false;
+  if (n.warmth > 93 && !warned.heat2) { warned.heat2 = true; toast('The heat is overwhelming. Get out of the sun.'); } if (n.warmth < 86) warned.heat2 = false;
+  const empty = n.warmth >= 100 ? 'heat' : ['warmth', 'water', 'food'].find(k => n[k] <= 0);
   state.faint = clamp(state.faint + (empty ? dtReal / T.faint.seconds : -dtReal / T.faint.recover), 0, 1);
   if (empty && state.faint > 0.05) hint('faint-' + empty, 'Your vision swims. You cannot go on like this for long.');
   if (state.faint >= 1 && !state.over) gameOver(empty || 'warmth');
@@ -3332,7 +3374,7 @@ function frame(now = performance.now()) {
 if (PREVIEW) { overlay.style.display = 'none'; hudOn = !params.has('nohud'); state.started = true;
   console.log('layout', JSON.stringify({ sites: SITES.map(s => [s.id, Math.round(s.x), Math.round(s.z), Math.round(s.h)]), ponds: PONDS.length, pois: POIS.map(p => [p.id, Math.round(p.x), Math.round(p.z)]), veg: Object.fromEntries(Object.entries(veg).map(([k, v]) => [k, v.length])), wood: WOOD.length, routeLen: Math.round(routeLen), chunks: chunks.size })); }
 else titleCard();
-if (PREVIEW || DEBUG) window._game = { world: WORLD.id, WORLD_IDS, nextWorld, journey, finish, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; }, groundAt, edgeOut };
+if (PREVIEW || DEBUG) window._game = { world: WORLD.id, WORLD_IDS, nextWorld, journey, finish, state, player, interactables, findInteract, eat, drink, rest, makeCamp, camp, follow, toggleFollow, route, pollGamepad, ctl, get samples() { return Object.keys(buf); }, footstep, amb, get bagOpen() { return bagOpen; }, W, siteById, PONDS, WELLS, berryBushes, WOOD, fire, placeAtSite, POIS, sheep, pilgrim, get playerT() { return playerT; }, get wName() { return wName; }, TUNING, shadeAt, groundAt, sunDir, updateNeeds, updateSky, get shade() { return shade; }, get heatF() { return heatF; }, collGrid, edgeOut };
 frame();
 if (!STILL) window._ready = true;
 </script>

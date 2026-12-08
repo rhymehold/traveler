@@ -22,7 +22,7 @@ function cottage(h) {
   }
   scene.add(shadowed(g));
   const ca = Math.cos(h.rot), sa = Math.sin(h.rot);
-  for (const s of [-1, 0, 1]) addCollider(h.x + ca * s * h.w * 0.3, h.z - sa * s * h.w * 0.3, h.d / 2 + 0.2);
+  for (const s of [-1, 0, 1]) addCollider(h.x + ca * s * h.w * 0.3, h.z - sa * s * h.w * 0.3, h.d / 2 + 0.2, 6);
 }
 HOUSES.forEach(cottage);
 
@@ -34,7 +34,7 @@ function well(w) {
   g.add(ring, water, roof);
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.4, 0.15), toon('#6e5038')); p.position.set(s * 1.1, 1.4, 0); g.add(p); }
   const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.3, 8), toon('#8a6644')); bucket.position.set(0.5, 1.15, 0.6); g.add(bucket);
-  scene.add(shadowed(g)); addCollider(w.x, w.z, 1.3);
+  scene.add(shadowed(g)); addCollider(w.x, w.z, 1.3, 3.4);
 }
 WELLS.forEach(well);
 function basket(b) {
@@ -44,7 +44,7 @@ function basket(b) {
   const bk = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.3, 10), toon('#b89b5e')); bk.position.set(-0.2, 1.04, 0); g.add(bk);
   b.loaves = [];
   for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), toon('#c98b4a')); l.scale.set(1.4, 0.8, 1); l.position.set(-0.32 + i * 0.13, 1.22, (i - 1) * 0.1); g.add(l); b.loaves.push(l); }
-  scene.add(shadowed(g)); addCollider(b.x, b.z, 0.7);
+  scene.add(shadowed(g)); addCollider(b.x, b.z, 0.7, 1.2);
 }
 BASKETS.forEach(basket);
 

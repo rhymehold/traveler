@@ -36,6 +36,13 @@
   .fill { height: 100%; width: 50%; transition: width .5s; }
   .need.low { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
+  /* warmth: one centred bar, cold on the left, heat on the right, the comfort band in the middle; the marker drifts out of it */
+  #n-warmth { width: 128px; } .wbar { display: flex; align-items: center; gap: 4px; margin-top: 1px; }
+  .wbar i { font-style: normal; font-size: 10px; line-height: 9px; opacity: .85; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif; }
+  .wbar .bar { flex: 1; position: relative; overflow: visible; margin-top: 0; }
+  .wbar .zone { position: absolute; top: 0; bottom: 0; left: 35%; width: 30%; background: rgba(251,246,233,.4); }
+  .wbar .fill { position: absolute; top: 0; left: 35%; width: 0; border-radius: 3px; transition: left .5s, width .5s; }
+  .wbar .mark { position: absolute; top: -3px; left: 50%; width: 3px; height: 11px; margin-left: -1.5px; border-radius: 2px; background: #fbf6e9; box-shadow: 0 0 3px rgba(0,0,0,.55); transition: left .5s, background .5s; }
   #prompt { left: 50%; top: 57%; transform: translateX(-50%); font-size: 16px; text-align: center; line-height: 1.6; }
   #prompt b { font-style: normal; font-weight: normal; border: 1px solid rgba(251,246,233,.7); border-radius: 3px; padding: 0 5px; margin-right: 4px; }
   #toast { left: 50%; top: 8%; transform: translateX(-50%); font-size: 19px; text-align: center; max-width: 40em; opacity: 0; }
@@ -71,7 +78,7 @@
   #t-top { position: absolute; right: calc(14px + env(safe-area-inset-right)); top: 12px; display: flex; gap: 8px; }
   #t-follow { left: 50%; transform: translateX(-50%); bottom: 64px; }
   body.touch #hud { top: 10px; bottom: auto; left: calc(14px + env(safe-area-inset-left)); font-size: 13px; }
-  body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; }
+  body.touch #needs { bottom: 14px; } body.touch .need { width: 74px; font-size: 11px; } body.touch #n-warmth { width: 100px; }
   body.touch #prompt, body.touch #dot { display: none; }
   body.touch #toast { font-size: 15px; top: 16%; max-width: 70vw; }
   body.touch #lore { bottom: 120px; width: 70vw; } body.touch #lore p { font-size: 13px; }
@@ -102,7 +109,7 @@
 <div id="needs">
   <div class="need" id="n-food">food<div class="bar"><div class="fill" style="background:#e0b964"></div></div></div>
   <div class="need" id="n-water">water<div class="bar"><div class="fill" style="background:#7fd0d0"></div></div></div>
-  <div class="need" id="n-warmth">warmth<div class="bar"><div class="fill" style="background:#e8977a"></div></div></div>
+  <div class="need" id="n-warmth">warmth<div class="wbar"><i>&#x2744;&#xFE0E;</i><div class="bar"><div class="zone"></div><div class="fill"></div><div class="mark"></div></div><i>&#x2600;&#xFE0E;</i></div></div>
 </div>
 <div id="fade"></div>
 <div id="touch"><div id="pad"></div><div id="stick"><div id="knob"></div></div>
