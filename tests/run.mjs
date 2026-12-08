@@ -154,7 +154,7 @@ if (mode !== 'baseline') {
   r = await at(23, 30); const cold = r.w; r = await at(23, 64);
   ok('the fire warms you, but never above comfort', cold > 55 && cold <= r.hi && r.w <= r.hi, JSON.stringify({ ...r, cold }));
   await ev(p, () => { const g = _game; g.camp.on = false; g.fire.on = false; g.TUNING.warmth.sunHeat = 200; g.TUNING.faint.seconds = 2; g.player.pos.x += 30; });
-  r = await at(12, 100, 20); await p.waitForTimeout(1500);
+  r = await at(12, 100, 20); await p.waitForFunction(() => /The heat was too much/.test(document.getElementById('card')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
   r = await ev(p, () => ({ over: _game.state.over, card: document.getElementById('card')?.textContent || '' }));
   ok('heat at 100 faints you and ends the journey', r.over && r.card.includes('The heat was too much for you.'), JSON.stringify({ over: r.over, card: r.card.slice(0, 80) }));
   ok('no errors (heat and shade)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
