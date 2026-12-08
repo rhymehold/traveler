@@ -108,7 +108,13 @@ function drawMap() {
     ctx.strokeText(label, tx(s.x) + (right ? 16 : -16), tz(s.z)); ctx.fillStyle = '#3d3a33'; ctx.fillText(label, tx(s.x) + (right ? 16 : -16), tz(s.z));
   }
   drawFoundPois(ctx, tx, tz);
-  ctx.save(); ctx.translate(tx(player.pos.x), tz(player.pos.z)); ctx.rotate(-player.yaw);
+  const beyond = edgeOut(player.pos.x, player.pos.z) > 0, ax = beyond ? clamp(tx(player.pos.x), 22, mapCanvas.width - 22) : tx(player.pos.x), az = beyond ? clamp(tz(player.pos.z), 22, mapCanvas.height - 22) : tz(player.pos.z);
+  if (beyond) {   // endless worlds: pinned to the edge, with a note
+    const nx = clamp(ax, 190, mapCanvas.width - 190), nz = az + (az > mapCanvas.height / 2 ? -44 : 44);
+    ctx.font = 'italic 26px Palatino Linotype, Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(251,246,233,.85)';
+    ctx.strokeText('beyond the edge of your map', nx, nz); ctx.fillStyle = '#5a4a35'; ctx.fillText('beyond the edge of your map', nx, nz);
+  }
+  ctx.save(); ctx.translate(ax, az); ctx.rotate(-player.yaw);
   ctx.fillStyle = '#a34a35'; ctx.strokeStyle = '#fbf6e9'; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(10, 10); ctx.lineTo(0, 5); ctx.lineTo(-10, 10); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   ctx.font = 'italic 30px Palatino Linotype, Palatino, Georgia, serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#5a4a35';

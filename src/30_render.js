@@ -58,10 +58,15 @@ float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 float vfbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; } return s; }
 `;
+// endless worlds: outside the grid the ground blends into the world's outerHeight (same as groundAt in 14_world.js)
+const ENDLESS_GLSL = ENDLESS && `
+${ENDLESS.glsl}
+float edgeOut(vec2 p) { vec2 d = max(WO - p, p - WO - (WN - 1.0) * WC); return max(d.x, d.y); }
+float hAt(vec2 p) { float e = edgeOut(p), g = gridH(p); return e <= 0.0 ? g : mix(g, outerHeight(p), smoothstep(0.0, ${EDGE_BAND.toFixed(3)}, e)); }`;
 const GLSL = /* glsl */`
 uniform sampler2D uHeight;
 const vec2 WO = vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)}); const float WC = ${CELL.toFixed(3)}; const vec2 WN = vec2(${NX.toFixed(1)}, ${NZ.toFixed(1)});
-float hAt(vec2 p) {
+float ${ENDLESS ? 'gridH' : 'hAt'}(vec2 p) {
   vec2 f = clamp((p - WO) / WC, vec2(0.0), WN - 1.001);
   ivec2 i = ivec2(floor(f)); vec2 t = fract(f);
   float a = texelFetch(uHeight, i, 0).r, b = texelFetch(uHeight, i + ivec2(1, 0), 0).r;
@@ -70,7 +75,7 @@ float hAt(vec2 p) {
 }
 vec2 uvAt(vec2 p) { return ((p - WO) / WC + 0.5) / WN; }
 ${NOISE_GLSL}
-float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }
+float ramp(float x) { return 0.32 + 0.68 * smoothstep(0.47, 0.60, x); }${ENDLESS ? ENDLESS_GLSL : ''}
 ${GUST_GLSL}
 ${CLOUD_GLSL}
 `;
@@ -273,7 +278,7 @@ const grass = (() => {
         vec4 gc = texture(uColor, uvAt(world));
         float dist = length(world - uPlayer.xz);
         float fadeOut = 1.0 - smoothstep(uRadius * 0.55, uRadius * 0.97, dist);
-        float tall = gc.a;
+        float tall = gc.a${ENDLESS ? ' * step(edgeOut(world), 0.0)' : ''};
         float h = (0.3 + 0.85 * tall) * (0.65 + 0.7 * r) * fadeOut * step(0.12, tall);
         float t = position.y;
         float ang = r * 6.2831 * 7.0; vec2 side = vec2(cos(ang), sin(ang));
