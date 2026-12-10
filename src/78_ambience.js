@@ -21,6 +21,10 @@ function birdActivity(h) {
     h < 17 ? lerp(0.2, 0.5, (h - 15) / 2) : h < 19.5 ? 0.5 : h < 20.5 ? lerp(0.5, 0, h - 19.5) : 0;
 }
 const SONGS = { day: ['birds_chaffinch', 'birds_chiffchaff', 'birds_blackbird'], dusk: ['birds_blackbird', 'birds_blackbird', 'birds_chaffinch'] };
+// The world's mix (WORLD.ambience; these defaults are the valley's). birdTrees: where single songs come from, treeTop: song height × tree scale;
+// dens: what counts as trees for birds, leaves and the owl; open: birdsong away from trees (0 = only among trees); grove: the woodland bed among trees;
+// songs: { day, dusk } recordings; crickets: night insects (× level); owl; hiss: sand blowing over open ground in the wind
+const AMB = { birdTrees: ['round', 'poplar'], treeTop: 5, dens: ['round', 'poplar', 'bush'], open: 1, grove: 0.35, songs: SONGS, crickets: 1, owl: true, hiss: 0, ...WORLD.ambience };
 let songT = 4;
 function placeListener() {
   const L = audio.ctx.listener, t = audio.ctx.currentTime, f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -30,16 +34,15 @@ function placeListener() {
 }
 function singFromTree(hour) {
   const near = [];
-  for (const tr of veg.round) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
-  for (const tr of veg.poplar) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const k of AMB.birdTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
   if (!near.length) return;
-  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? SONGS.dusk : SONGS.day;
+  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? AMB.songs.dusk : AMB.songs.day;
   const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
   const ctx = audio.ctx, t = ctx.currentTime + 0.05, dur = Math.min(b.duration - 1, 5 + Math.random() * 7), off = Math.random() * Math.max(0, b.duration - dur - 0.5);
   const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createPanner();
   src.buffer = b; src.playbackRate.value = 0.96 + Math.random() * 0.08;
   Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 9, rolloffFactor: 1.3 });
-  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + 5 * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + 5 * tree.s, tree.z);
+  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + AMB.treeTop * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + AMB.treeTop * tree.s, tree.z);
   const level = 0.55 * 0.05 / SND[name];
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.4); g.gain.setValueAtTime(level, t + dur - 0.6); g.gain.linearRampToValueAtTime(0.0001, t + dur);
   src.connect(g).connect(p).connect(amb.bus); src.start(t, off, dur);
@@ -99,6 +102,11 @@ const amb = {
     this.whF = ctx.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.frequency.value = 1100; this.whF.Q.value = 9; this.whG = ctx.createGain(); this.whG.gain.value = 0;
     wh.connect(this.whF).connect(this.whG).connect(this.bus); wh.start();
     this.crickBedG = ctx.createGain(); this.crickBedG.gain.value = 0; this.crickBedG.connect(this.bus); this.crickBed = bedLayer(this.crickBedG);
+    if (AMB.hiss) {   // sand hiss: fine grains skittering over the ground, a bright band of noise that rises and falls with the gusts
+      const hs = ctx.createBufferSource(); hs.buffer = audio.white; hs.loop = true; hs.playbackRate.value = 0.83;
+      this.hissF = ctx.createBiquadFilter(); this.hissF.type = 'bandpass'; this.hissF.frequency.value = 5200; this.hissF.Q.value = 0.7;
+      this.hissG = ctx.createGain(); this.hissG.gain.value = 0; hs.connect(this.hissF).connect(this.hissG).connect(this.bus); hs.start();
+    }
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
   },
@@ -148,10 +156,23 @@ const amb = {
     e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.9, t + 0.06); e.gain.setValueAtTime(0.9, t + 0.45); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
     o.connect(form).connect(e).connect(out); o.start(t); vib.start(t); o.stop(t + 0.8); vib.stop(t + 0.8);
   },
-  tinkle(d, pan) {
+  tinkle(d, pan, f0 = 1450) {   // a herd bell (f0: its pitch)
     if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
-    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
+    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = f0 + Math.random() * 200;
     this.tone(out, t, 0.35, f, f, 0.7); this.tone(out, t + 0.12, 0.3, f * 1.02, f, 0.5);
+  },
+  grunt(d, pan) {   // a camel's low, gurgling complaint
+    if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
+    const ctx = audio.ctx, out = this.voice(pan, 420), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), wob = ctx.createOscillator(), wg = ctx.createGain();
+    out.gain.value = 0.07 * g; o.type = 'sawtooth'; const f = 78 + Math.random() * 22, dur = 0.8 + Math.random() * 0.6; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.8, t + dur);
+    wob.frequency.value = 13 + Math.random() * 6; wg.gain.value = 0.45; wob.connect(wg).connect(e.gain);
+    e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.5, t + 0.15); e.gain.setValueAtTime(0.5, t + dur - 0.25); e.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(e).connect(out); o.start(t); wob.start(t); o.stop(t + dur + 0.05); wob.stop(t + dur + 0.05);
+  },
+  cry(pan) {   // a hawk, high and far: a thin falling 'kee-eer'
+    if (!this.ready || audio.muted) return;
+    const out = this.voice(pan, 3800), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.018;
+    this.tone(out, t, 0.18, 2900, 3100, 0.6); this.tone(out, t + 0.2, 1.0, 3200, 2100, 0.8);
   },
   flutter(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 15);
@@ -160,7 +181,7 @@ const amb = {
 };
 // how many trees are around a spot (birds live where the trees are)
 const TREE_CELL = 30, treeGrid = new Map();
-for (const t of [...veg.round, ...veg.poplar, ...veg.bush]) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
+for (const t of AMB.dens.flatMap(k => veg[k])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
 function treeDensity(x, z) { let n = 0; const cx = Math.floor(x / TREE_CELL), cz = Math.floor(z / TREE_CELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += treeGrid.get((cx + i) + ',' + (cz + j)) || 0; return clamp(n / 25, 0, 1); }
 const waterSpots = [...PONDS.map(p => ({ x: p.x, z: p.z, r: p.r, k: 1 })), ...WELLS.map(w => ({ ...w, r: 1, k: 0.35 })), ...(poi.spring ? [{ x: poi.spring.x, z: poi.spring.z, r: 1, k: 0.7 }] : [])];
 let plipT = 1, owlT = 30, chimeT = 1, lifeT = 0, idleHintT = 240;
@@ -170,17 +191,17 @@ function updateAmbience(dt) {
   const dens = treeDensity(px, pz), high = 1 - smooth(150, 230, player.pos.y), calm = 1 - smooth(1.2, 1.9, W.wind);
   // birds by day, with a dawn chorus
   const day = smooth(-0.04, 0.12, sunElev), dawn = hour > 5 && hour < 8.5 ? 2.4 : 1;
-  const rate = 0.45 * day * (0.15 + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
+  const rate = 0.45 * day * (0.15 * AMB.open + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
   placeListener();
   if (haveBirds()) {
     const act = birdActivity(hour) * (1 - W.rain) * calm * high;
     // single songs from nearby trees; long pauses in open country and at midday
     songT -= dt;
-    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 + dens) singFromTree(hour); }
+    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 * AMB.open + dens) singFromTree(hour); }
     // beds only where they belong: the dawn chorus, and a soft woodland murmur deep in groves
     const dawnBed = hour > 5 && hour < 7.8 ? smooth(5, 5.6, hour) * (1 - smooth(7.2, 7.8, hour)) : 0;
     const grove = smooth(0.45, 0.8, dens) * act;
-    const level = clamp(0.55 * dawnBed * (0.4 + dens) + 0.35 * grove, 0, 0.8) * (1 - W.rain) * calm * high;
+    const level = clamp(0.55 * dawnBed * (0.4 * AMB.open + dens) + AMB.grove * grove, 0, 0.8) * (1 - W.rain) * calm * high;
     amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 3);
     if (level > 0.02) runBed(amb.birdBed, dawnBed > 0.1 ? ['birds_dawn'] : ['birds_forest'], null);
   } else if (Math.random() < rate * dt * 0.5) amb.bird();
@@ -189,13 +210,18 @@ function updateAmbience(dt) {
   amb.leavesG.gain.setTargetAtTime(audio.muted ? 0 : 0.035 * dens * W.wind * (0.25 + 0.75 * gust), t, 0.35);
   amb.whG.gain.setTargetAtTime(audio.muted ? 0 : 0.05 * alt * smooth(0.7, 1.8, W.wind) * (0.3 + 0.7 * gust), t, 0.5);
   amb.whF.frequency.setTargetAtTime(900 + 500 * gust + 200 * W.wind, t, 0.6);
-  owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
+  owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (AMB.owl && nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
   const crick = nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4);
   if (buf.crickets) {
     amb.crickG.gain.setTargetAtTime(0, t, 0.5);
-    amb.crickBedG.gain.setTargetAtTime(audio.muted ? 0 : 0.7 * crick, t, 2);
+    amb.crickBedG.gain.setTargetAtTime(audio.muted ? 0 : 0.7 * crick * AMB.crickets, t, 2);
     if (crick > 0.02) runBed(amb.crickBed, ['crickets']);
-  } else amb.crickG.gain.setTargetAtTime(0.006 * crick, t, 1.5);
+  } else amb.crickG.gain.setTargetAtTime(0.006 * crick * AMB.crickets, t, 1.5);
+  if (amb.hissG) {   // out on open sand the gusts are heard as a hiss; little of it among palms or under shelter, a roar of it in a sandstorm
+    const s = siteHere(), open = (1 - dens * 0.8) * (s && (s.cover || s.kind === 'village') ? 0.35 : 1);
+    amb.hissG.gain.setTargetAtTime(audio.muted ? 0 : AMB.hiss * open * (0.012 * smooth(0.3, 1.4, W.wind) * (0.15 + 0.85 * gust * gust) + 0.03 * W.dust), t, 0.4);
+    amb.hissF.frequency.setTargetAtTime(4200 + 1800 * gust + 600 * W.dust, t, 0.6);
+  }
   // water nearby
   let wd = 1e9, ws = null; for (const s of waterSpots) { const d = Math.max(0, dist2(px, pz, s.x, s.z) - s.r); if (d / s.k < wd) { wd = d / s.k; ws = s; } }
   const wg = ws ? distGain(wd, 9) * ws.k : 0;
@@ -209,7 +235,8 @@ function updateAmbience(dt) {
 }
 function updateLife(dt, dtGame, running) {
   if ((lifeT -= dt) < 0) { lifeT = 0.5; const rp = routeProgress(); playerT = rp.t; }
-  updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateBirds(dt); updateRings(dt);
+  updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateCaravan(running ? dt : 0); updateLizards(dt); updateBirds(dt); updateRings(dt);
+  WORLD.discoveries.animate?.(dt, U.uTime.value);
   updateShootingStar(dt); updateRainbow(); updateSmoke();
   for (const h of poiAnim) { h.rotation.x = Math.sin(U.uTime.value * (1.3 + W.wind) + h.id) * 0.25 * W.wind; h.rotation.z = Math.cos(U.uTime.value * 1.1 + h.id * 0.7) * 0.15 * W.wind; }
   updateAmbience(dt);
