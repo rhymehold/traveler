@@ -793,6 +793,226 @@ float outerHeight(vec2 p) {
     },
   };
 }
+/* ============================ world: the desert — discoveries, life, ambience ============================ */
+// Read in route order, the discoveries tell the myth (see 13_world_desert.js): the jars are the custom of giving water, the dry well shows the way
+// has moved, the bones are a caravan that strayed, the painting shows the old sea and the hawk, the salt flat is the sea's floor, the statue is
+// Aveth hiding, the shadow-stone teaches walking by the shade, and the sandals are the custom at the end. Water is precious: only the jars give any.
+{
+  const D = WORLDS.desert;
+  D.pois = [
+    { id: 'jars', t: 0.08, off: 6, side: 1, r: 2, minPath: 3 }, { id: 'drywell', t: 0.22, off: 10, side: -1, r: 3, minPath: 4 },
+    { id: 'bones', t: 0.35, off: 45, side: 1, r: 3 }, { id: 'painting', t: 0.45, off: 60, side: -1, r: 5, maxSlope: 0.5 },
+    { id: 'saltflat', t: 0.55, off: 80, side: 1, r: 12, maxSlope: 0.12 }, { id: 'statue', t: 0.71, off: 50, side: -1, r: 4 },
+    { id: 'shadow', t: 0.78, off: 8, side: 1, r: 3.5, minPath: 4 }, { id: 'sandal', t: 0.93, off: 4, side: -1, r: 1.5, minPath: 2.5 },
+  ];
+  // camels resting and browsing round the oases
+  D.flocks = [{ site: 'tamaret', n: 4, r: [1.1, 1.6], kind: 'camel' }, { site: 'ilvesh', n: 3, r: [1.05, 1.5], kind: 'camel' }];
+  D.life = {
+    flockTrees: ['palm'], flockTop: 7.6,                                                    // small birds only in the oasis palms
+    soarers: { n: 1, scale: 5.5, height: 70, color: 0x4a3a2c, cry: true },                  // one hawk
+    pilgrim: { cloak: '#e6dcc6', hood: '#3d4a7a', camels: 2 },                              // the returning pilgrim is a caravan driver with two camels
+    lizards: true,
+    say: {
+      hawk: 'A hawk circles high above you. They say a hawk once led the first pilgrims to water.',
+      camels: 'A camel looks down its long nose at you, chewing slowly, unimpressed.',
+      lizard: 'A lizard darts into the shade of a stone. It knows.',
+      caravan: 'Far off along the dunes, a line of camels moves slowly against the sky.',
+    },
+  };
+  // wind hissing over the sand; birds only in the oasis palms; crickets at dusk and night; no woodland bed
+  D.ambience = { birdTrees: ['palm'], treeTop: 7.6, dens: ['palm'], open: 0, grove: 0, songs: { day: ['birds_chiffchaff', 'birds_chaffinch'], dusk: ['birds_chiffchaff'] }, crickets: 0.85, hiss: 1 };
+
+  /* ---- helpers ---- */
+  const local = (p, lx, lz) => { const c = Math.cos(p.rot), s = Math.sin(p.rot); return { x: p.x + c * lx + s * lz, z: p.z - s * lx + c * lz }; };   // a point in a discovery's frame (+z faces the path)
+  const ground = (g, p, o, lx, lz, y = 0) => { const w = local(p, lx, lz); o.position.set(lx, groundAt(w.x, w.z) - g.position.y + y, lz); g.add(o); return o; };   // set on the ground under it
+  const tint = (g, a, b, sd = 0) => {   // warm desert stone in place of the valley's moss
+    const p = g.attributes.position, col = [], c = new THREE.Color(), cb = new THREE.Color(b);
+    for (let i = 0; i < p.count; i++) { c.set(a).lerp(cb, clamp(noise(p.getX(i) * 1.7 + sd, p.getZ(i) * 1.7 + p.getY(i) * 0.9) + 0.5, 0, 1)); col.push(c.r, c.g, c.b); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
+  };
+  const rough = (geo, k, sd, keep) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (keep?.(x, y, z)) continue;
+    const n = noise(x * 0.9 + sd, z * 0.9 + y * 1.3) * k; p.setXYZ(i, x * (1 + n), y + n * 0.6, z * (1 + n)); } geo.computeVertexNormals(); return geo; };
+  const SAND = '#cfa56c', BONE = '#e6dcc8';
+  const sandMound = (sx, sy, sz) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 6), toon(SAND)); m.scale.set(sx, sy, sz); return m; };
+  const jarGeo = (phi = Math.PI * 2) => new THREE.LatheGeometry([[0, 0], [0.15, 0.02], [0.24, 0.13], [0.26, 0.3], [0.21, 0.45], [0.11, 0.54], [0.09, 0.62], [0.12, 0.66]].map(([x, y]) => new THREE.Vector2(x, y)), 9, 0, phi);
+  const CLAY = ['#b8683e', '#c98a52', '#a85a36', '#d09a64'];
+  const clay = c => { const m = new THREE.MeshToonMaterial({ color: c, gradientMap: gradTex, side: THREE.DoubleSide }); return m; };
+  const easeHeat = k => { const hi = TUNING.warmth.comfort[1]; if (state.needs.warmth > hi) state.needs.warmth = Math.max(hi, state.needs.warmth - k); };   // shade eases the heat (never warms)
+
+  D.discoveries = {
+    lore: {
+      jars: { title: 'A cairn of water jars', again: 'look at the jars', text: 'Clay jars stacked into a cairn, most of them cracked and empty. One is still sealed with wax. The custom is old: take what you need, and leave a full jar for whoever walks behind you.' },
+      drywell: { title: 'A dry well', text: 'A ring of stones around a deep, dry throat. Cut into the lintel: <i>THE WATER WENT ON. FOLLOW THE CAIRNS.</i> A stone dropped in falls for a long time, and lands on sand.' },
+      bones: { title: 'Bones in the sand', text: 'The ribs of a camel arch out of a dune like the frame of a boat. A strip of blue cloth has been tied around one of them. The caravans remember the ones that strayed from the cairns.' },
+      painting: { title: 'Paintings under a ledge', again: 'rest in the shade', text: 'In the shade of the ledge, in ochre and soot: wavy lines full of fish, and a hawk above them, and people with jars walking toward a cliff. The sand all around was water once.' },
+      saltflat: { title: 'A white flat', text: 'A pan of white salt, cracked into plates. Small shells crunch underfoot, far from any sea. At noon it shines like water, always a little farther than you can walk.' },
+      statue: { title: 'A buried statue', again: 'rest in her shade', text: 'A stone woman, buried to her shoulders, her hands cupped in front of her as if to drink, or to give. The caravan folk call her Aveth, the water that hid from the sun. Her shadow is cool.' },
+      shadow: { title: 'The shadow-stone', text: 'A tall pillar on a ring of marked stones. Around its foot: <i>WALK WHILE MY SHADOW IS LONG. REST WHILE IT IS SHORT.</i>' },
+      sandal: { title: 'A pilgrim’s sandal', text: 'A single worn sandal hung on a post by its strap, among dozens of others gone pale in the sun. The old custom: walk the last stretch to Aveth barefoot, so your feet remember the way.' },
+    },
+    build: {
+      jars(p) {   // a waist-high cairn of clay jars; the one sealed with wax sits on top
+        const g = at(p, -0.08); g.scale.setScalar(0.9);
+        const layers = [[6, 0.46, 0], [4, 0.26, 0.6]];
+        let k = 0;
+        for (const [n, r, y] of layers) for (let i = 0; i < n; i++, k++) {
+          const cracked = k % 3 !== 1, j = new THREE.Mesh(jarGeo(cracked ? 4.6 + rand() * 0.8 : Math.PI * 2), clay(CLAY[k % 4])), a = i / n * 6.28 + y;
+          j.position.set(Math.cos(a) * r, y, Math.sin(a) * r); j.rotation.set((rand() - .5) * 0.25, rand() * 6.28, (rand() - .5) * 0.25); g.add(j);
+        }
+        const fallen = new THREE.Mesh(jarGeo(3.8), clay(CLAY[2])); fallen.rotation.set(0, 0.6, Math.PI / 2 - 0.1); fallen.position.set(0.9, 0.2, 0.55); g.add(fallen);
+        for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 0.1), toon(CLAY[i % 4])); s.position.set((rand() - .5) * 2.2, 0.03, 0.6 + rand() * 0.6); s.rotation.y = rand() * 3; g.add(s); }
+        p.seal = new THREE.Group(); p.seal.position.y = 1.17;
+        p.seal.add(new THREE.Mesh(jarGeo(), clay('#9a4e30')));
+        const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.07, 9), toon('#efe4c4')); wax.position.y = 0.67; p.seal.add(wax);
+        g.add(p.seal); addCollider(p.x, p.z, 0.75, 1.6); return g;
+      },
+      drywell(p) {   // a ring of dark stones round a dry throat, a lintel on two posts, sand drifting over one side; an old line of cairns wandering off
+        const g = at(p, -0.1), dk = ['#7a5e4a', '#6a5040', '#86684f', '#5e4838'];
+        for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28, s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), toon(dk[i % 4])); s.position.set(Math.cos(a) * 1.15, 0.28 + (i % 2) * 0.22, Math.sin(a) * 1.15); s.rotation.set(rand(), rand(), rand()); s.scale.set(1, 0.75, 1); g.add(s); }
+        const throat = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.2, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0x1a130e, side: THREE.BackSide })); throat.position.y = -0.1; g.add(throat);
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.9, 14).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x120d09 })); hole.position.y = -0.3; g.add(hole);
+        const post = new THREE.BoxGeometry(0.26, 2.0, 0.26), lintel = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.32, 0.36), toon('#8a6a50'));
+        for (const sx of [-1.35, 1.35]) { const m = new THREE.Mesh(post, toon('#7a5e4a')); m.position.set(sx, 1.0, 0); m.rotation.z = sx * -0.03; g.add(m); }
+        lintel.position.set(0, 2.08, 0); lintel.rotation.z = 0.04; g.add(lintel);
+        const cut = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.07, 0.02), new THREE.MeshBasicMaterial({ color: 0x3a2a1e })); cut.position.set(0, 2.08, 0.19); cut.rotation.z = 0.04; g.add(cut);
+        const drift = sandMound(1.9, 0.75, 1.5); drift.position.set(1.5, -0.15, -0.5); g.add(drift);
+        // the old cairns fade off, smaller and fewer, away from the present way
+        [[-3.5, -6, 4], [-8, -13, 3], [-14, -19, 3], [-21, -24, 2]].forEach(([lx, lz, n], c) => {
+          for (let i = 0; i < n; i++) { const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3 - i * 0.05 - c * 0.02, 0), toon(stoneCols[(i + c) % 4])); ground(g, p, s, lx + (i ? (rand() - .5) * 0.15 : 0), lz, 0.12 + i * 0.32); s.scale.y = 0.7; s.rotation.y = rand() * 3; }
+        });
+        addCollider(p.x, p.z, 1.45, 1.0); return g;
+      },
+      bones(p) {   // a camel's ribs arching out of a dune, a skull, a blue cloth, a small cactus growing among them
+        const g = at(p, -0.25), bone = toon(BONE); g.rotation.y += 0.9; g.scale.setScalar(1.35);   // turned so the ribs show from the path
+        const dune = sandMound(3.6, 0.55, 2.2); dune.position.set(-0.3, 0, -0.9); g.add(dune);
+        const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 3.6, 6), bone); spine.rotation.z = Math.PI / 2; spine.position.set(0, 0.1, -0.95); g.add(spine);
+        for (let i = 0; i < 7; i++) {
+          const R = 0.95 - Math.abs(i - 2.5) * 0.12, rb = new THREE.Mesh(new THREE.TorusGeometry(R, 0.05, 5, 12, Math.PI * 0.8), bone);
+          rb.rotation.set(0, Math.PI / 2, 0.05 * (i - 3)); rb.position.set(-1.3 + i * 0.4, 0.1, -0.95 + R); g.add(rb);
+          if (i === 3) { const knot = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.03, 4, 8), toon('#4a6aa8')); knot.position.set(-1.3 + i * 0.4, 0.1 + R, -0.95 + R); knot.rotation.y = Math.PI / 2; g.add(knot);
+            const h = new THREE.Group(); h.position.copy(knot.position); h.add(rib(0.55, '#5577b0')); g.add(h); poiAnim.push(h); }
+        }
+        const skull = new THREE.Group(); skull.position.set(2.15, 0.22, -0.6); skull.rotation.set(0.2, -0.4, -0.35); g.add(skull);
+        const cr = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), bone); cr.scale.set(1.2, 0.9, 0.9); skull.add(cr);
+        const sn = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.16), bone); sn.position.set(0.32, -0.06, 0); skull.add(sn);
+        for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), new THREE.MeshBasicMaterial({ color: 0x3a3026 })); e.position.set(0.12, 0.05, s * 0.17); skull.add(e); }
+        const cactus = new THREE.Mesh(cactusGeo(1, 8), new THREE.MeshToonMaterial({ color: '#5d8a4a', gradientMap: gradTex, vertexColors: true })); cactus.scale.setScalar(0.32); cactus.position.set(0.1, 0.1, -0.35); g.add(cactus);
+        p.fruit = new THREE.Group(); g.add(p.fruit);
+        for (let i = 0; i < 2; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), new THREE.MeshToonMaterial({ color: '#c2305a', gradientMap: gradTex, emissive: 0x2a0410 })); f.scale.y = 1.3; f.position.set(0.1 + (i ? -0.12 : 0.13), 1.3 - i * 0.12, -0.35 + (i ? 0.05 : -0.04)); p.fruit.add(f); }
+        addCollider(p.x, p.z, 0.9, 1.0); return g;
+      },
+      painting(p) {   // a sandstone wall under an overhanging ledge, painted with the old sea, its fish, the hawk and the pilgrims
+        const g = at(p, -0.3), rmat = stoneMat, A = '#b07050', B = '#7e4e3a';
+        const wall = new THREE.Mesh(tint(rough(new THREE.BoxGeometry(5.2, 3.3, 1.2, 6, 4, 2), 0.18, 3, (x, y, z) => z > 0.55 && y < 1.2 && Math.abs(x) < 2.3), A, B, 1), rmat); wall.position.set(0, 1.55, -2.2); g.add(wall);
+        const ledge = new THREE.Mesh(tint(rockGeo(41, 0), A, B, 2), rmat); ledge.scale.set(3.4, 0.75, 2.0); ledge.position.set(0, 3.45, -1.0); ledge.rotation.set(0.05, 0.1, 0.03); g.add(ledge);
+        const prop = new THREE.Mesh(tint(rockGeo(17, 0), A, B, 4), rmat); prop.scale.set(1.3, 1.9, 1.2); prop.position.set(2.9, 1.3, -0.6); g.add(prop);
+        const fallen = new THREE.Mesh(tint(rockGeo(29, 0), A, B, 5), rmat); fallen.scale.set(0.9, 0.6, 0.8); fallen.position.set(-3.1, 0.35, 0.6); g.add(fallen);
+        const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const c = cv.getContext('2d');
+        c.lineCap = 'round'; c.strokeStyle = 'rgba(204,100,52,.95)'; c.fillStyle = 'rgba(204,100,52,.9)'; c.lineWidth = 5;
+        for (let r = 0; r < 4; r++) { c.beginPath(); for (let x = 20; x < 330; x += 4) c.lineTo(x, 130 + r * 26 + Math.sin(x * 0.06 + r) * 6); c.stroke(); }   // the sea
+        const fish = (x, y, s) => { c.beginPath(); c.ellipse(x, y, 13 * s, 6 * s, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 11 * s, y); c.lineTo(x - 22 * s, y - 7 * s); c.lineTo(x - 22 * s, y + 7 * s); c.fill(); };
+        [[70, 145, 1], [160, 170, 0.8], [250, 150, 1.1], [120, 198, 0.9], [215, 205, 0.7], [290, 185, 0.8]].forEach(f => fish(...f));
+        c.strokeStyle = c.fillStyle = 'rgba(40,30,26,.85)';   // the hawk, in soot
+        c.lineWidth = 4; c.beginPath(); c.moveTo(150, 60); c.quadraticCurveTo(178, 38, 205, 52); c.quadraticCurveTo(232, 38, 260, 60); c.stroke(); c.beginPath(); c.ellipse(205, 58, 6, 10, 0, 0, 7); c.fill();
+        c.fillStyle = 'rgba(204,100,52,.95)';   // people with jars, walking toward a cliff
+        for (let i = 0; i < 5; i++) { const x = 330 + i * 28, y = 150; c.beginPath(); c.arc(x, y - 30, 5, 0, 7); c.fill(); c.fillRect(x - 3, y - 25, 6, 20); c.fillRect(x - 5, y - 6, 3, 14); c.fillRect(x + 2, y - 6, 3, 14); c.beginPath(); c.ellipse(x, y - 40, 5, 6, 0, 0, 7); c.fill(); }
+        c.fillStyle = 'rgba(126,60,36,.9)'; c.beginPath(); c.moveTo(478, 170); c.lineTo(478, 60); c.lineTo(500, 50); c.lineTo(506, 170); c.fill();
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+        const art = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.95), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.9, depthWrite: false, color: 0xd8c0a8 }));
+        art.position.set(0, 1.45, -1.58); g.add(art);
+        // shade: the wall, and a thin column under the ledge (a collider's height makes shade; see shadeAt)
+        for (const lx of [-1.7, 0, 1.7]) { const w = local(p, lx, -2.2); addCollider(w.x, w.z, 0.75, 4.4); }
+        const o = local(p, 0, -0.2); addCollider(o.x, o.z, 0.12, 6.5); const q = local(p, 2.9, -0.6); addCollider(q.x, q.z, 1.2, 2.4);
+        return g;
+      },
+      saltflat(p) {   // a pan of white salt cracked into plates, laid over the ground; at noon a mirage of water hangs over it
+        const g = at(p, 0); g.rotation.y = 0;
+        const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const c = cv.getContext('2d'), img = c.createImageData(N, N), pts = [];
+        for (let gy = 0; gy < 9; gy++) for (let gx = 0; gx < 9; gx++) pts.push([(gx + 0.5 + (gy % 2) * 0.5 + (rand() - .5) * 0.55) / 9 * N, (gy + 0.5 + (rand() - .5) * 0.55) / 9 * N]);   // jittered hexagonal plates
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+          let d1 = 1e9, d2 = 1e9; for (const [px, py] of pts) { const d = (x - px) ** 2 + (y - py) ** 2; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+          const e = Math.sqrt(d2) - Math.sqrt(d1), crack = 1 - smooth(1.2, 3.5, e), rim = smooth(3, 12, e) * 0.06, v = 240 - crack * 95 - rim * 255 + noise(x * 0.05, y * 0.05) * 10, i = (y * N + x) * 4;
+          img.data[i] = v; img.data[i + 1] = v - 4; img.data[i + 2] = v - 12; img.data[i + 3] = 255;
+        }
+        c.putImageData(img, 0, 0);
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+        const R = 12.5, geo = new THREE.RingGeometry(0.01, R, 48, 8).rotateX(-Math.PI / 2), P = geo.attributes.position;
+        for (let i = 0; i < P.count; i++) {   // a ragged outline, draped over the ground
+          const x = P.getX(i), z = P.getZ(i), a = Math.atan2(z, x), r = Math.hypot(x, z), k = 0.84 + 0.1 * Math.sin(a * 3 + 1) * Math.cos(a * 2) + noise(Math.cos(a) * 3 + p.x, Math.sin(a) * 3) * 0.2 + noise(Math.cos(a) * 9, Math.sin(a) * 9 + p.z) * 0.06;
+          const nx = x * (r > R - 0.1 ? k : 1 - (1 - k) * r / R), nz = z * (r > R - 0.1 ? k : 1 - (1 - k) * r / R); P.setXYZ(i, nx, groundAt(p.x + nx, p.z + nz) - g.position.y + 0.05, nz);
+        }
+        geo.computeVertexNormals();
+        const salt = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ map: tex, gradientMap: gradTex, color: 0xe2dccf, emissive: 0x000000, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        salt.receiveShadow = true; g.add(salt); p.salt = salt;
+        for (let i = 0; i < 24; i++) { const a = rand() * 6.28, r = rand() * 9, x = Math.cos(a) * r, z = Math.sin(a) * r, sh = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.07, 5), toon(i % 3 ? '#f2e6dc' : '#e8c4b8'));
+          sh.rotation.set(rand() * 3, rand() * 3, 1.4); sh.position.set(x, groundAt(p.x + x, p.z + z) - g.position.y + 0.07, z); g.add(sh); }
+        const mir = new THREE.Mesh(new THREE.CircleGeometry(15, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xb4d0e4, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+        mir.position.y = groundAt(p.x, p.z) - g.position.y + 0.6; mir.visible = false; g.add(mir); p.mirage = mir;
+        return g;
+      },
+      statue(p) {   // head, shoulders and cupped hands of a sandstone woman, buried in a dune, leaning a little
+        const g = at(p, -0.5), stone = toon('#c99e74'), veil = toon('#b88c64'), two = c => new THREE.MeshToonMaterial({ color: c, gradientMap: gradTex, side: THREE.DoubleSide });
+        const dune = sandMound(4.0, 1.0, 3.3); dune.position.y = 0.1; g.add(dune);
+        const fig = new THREE.Group(); fig.scale.setScalar(1.55); fig.rotation.set(0.08, 0, -0.1); g.add(fig);
+        const chest = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 9), stone); chest.scale.set(1.55, 0.95, 0.85); chest.position.y = 0.95; fig.add(chest);
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.38, 0.7, 10), stone); neck.position.y = 2.0; fig.add(neck);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), stone); head.scale.set(0.85, 1.1, 0.92); head.position.set(0, 2.72, 0.05); fig.add(head);
+        const hood = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 10), veil); hood.scale.set(0.95, 1.12, 0.95); hood.position.set(0, 2.8, -0.12); fig.add(hood);
+        const drape = new THREE.Mesh(new THREE.ConeGeometry(0.95, 1.4, 12, 1, true), two('#b88c64')); drape.position.set(0, 2.05, -0.2); fig.add(drape);
+        for (const s of [-1, 1]) {
+          const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.95, 3, 8), stone); arm.position.set(s * 0.85, 0.85, 0.75); arm.rotation.set(1.2, 0, s * 0.9); fig.add(arm);
+          const hand = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), two('#c99e74')); hand.scale.set(1, 0.7, 1.25); hand.position.set(s * 0.22, 1.12, 1.25); hand.rotation.z = -s * 0.25; fig.add(hand);
+        }
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.08), veil); brow.position.set(0, 2.82, 0.53); fig.add(brow);
+        addCollider(p.x, p.z, 2.1, 6); const h = local(p, 0, 1.9); addCollider(h.x, h.z, 0.7, 1.9); return g;   // a tall shade column: her shade reaches you even at noon
+      },
+      shadow(p) {   // a slim pillar on a ring of marked stones, like a sundial; its real shadow falls across the marks
+        const g = at(p, -0.25), pil = menhir(0.55, 4.3, 0.5, 5.5); tint(pil.geometry, '#b98e68', '#94684a', 6); g.add(pil);
+        for (let i = 0; i < 12; i++) {
+          const a = i / 12 * 6.28, s = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 0.32), toon(i % 3 ? '#a98a6a' : '#b89a78')); s.position.set(Math.cos(a) * 2.7, 0.3, Math.sin(a) * 2.7); s.rotation.y = -a; g.add(s);
+          const mk = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.01, 0.2), new THREE.MeshBasicMaterial({ color: 0x3a2a1e })); mk.position.set(Math.cos(a) * 2.7, 0.41, Math.sin(a) * 2.7); mk.rotation.y = -a + Math.PI / 2; g.add(mk);
+        }
+        addCollider(p.x, p.z, 0.45, 4.3); return g;
+      },
+      sandal(p) {   // a weathered post hung with sun-bleached sandals on strings; one is darker and newer
+        const g = at(p, -0.2), wood = toon('#a89a86');
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 3.3, 7), wood); post.position.y = 1.65; post.rotation.z = 0.03; g.add(post);
+        const string = new THREE.MeshBasicMaterial({ color: 0x6a5a48 }), bleached = ['#d8ccb4', '#cfc2a8', '#e0d6c0', '#c8b898'];
+        let k = 0;
+        for (let j = 0; j < 6; j++) {   // short pegs sticking out all round the post, each with a couple of sandals
+          const a = j * 2.4 + 0.3, y = 1.95 + j * 0.23, L = 0.6 + (j % 3) * 0.1, ca = Math.cos(a), sa = Math.sin(a);
+          const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, L, 5), wood); peg.position.set(ca * L / 2, y, -sa * L / 2); peg.rotation.set(0, a, 0.15 - Math.PI / 2); g.add(peg);
+          for (const f of [0.45, 0.85]) { k++;
+          const h = new THREE.Group(); h.position.set(ca * L * f, y + L * f * 0.07 - 0.03, -sa * L * f); g.add(h); poiAnim.push(h);
+          const len = 0.25 + rand() * 0.35, st = new THREE.Mesh(new THREE.BoxGeometry(0.012, len, 0.012), string); st.position.y = -len / 2; h.add(st);
+          const fresh = k === 7, sole = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.27, 0.022), toon(fresh ? '#6e4a30' : bleached[k % 4])); sole.position.set(0, -len - 0.13, 0); sole.rotation.y = rand() * 3; h.add(sole); }
+        }
+        addCollider(p.x, p.z, 0.3, 3.3); return g;
+      },
+    },
+    act: {
+      jars: (p, first) => { if (!first) return 'The jars are empty now. Someone will fill them again.';
+        state.needs.water = Math.min(100, state.needs.water + 15); state.inv.skin = Math.min(100, state.inv.skin + 15); p.seal.visible = false; sfx('water');
+        return 'You drink from the sealed jar, and pour the rest into your waterskin.'; },
+      bones: (p, first) => { if (first) { const f = FORAGE.find(f => f.host === 'cactus'); if (f) state.inv[f.id] = Math.min(f.carry, state.inv[f.id] + 1); p.fruit.visible = false; return 'A single fruit hangs on the little cactus. You pick it.'; } },
+      painting: () => { state.gameMin += 20; easeHeat(12); return ''; },
+      saltflat: () => { const h = (state.gameMin % 1440) / 60; return h > 10 && h < 16 ? 'Out on the white, the water is there again, and gone again.' : 'Without the noon sun, it is only salt.'; },
+      statue: (p, first) => { if (!first) { state.gameMin += 15; easeHeat(10); } return ''; },
+      shadow: () => { const h = (state.gameMin % 1440) / 60; return h > 10.5 && h < 15.5 ? 'Its shadow is short now, almost gone. Rest.' : 'Its shadow lies long across the marks. Walk.'; },
+    },
+    restore(found, poi) {   // after loading a save
+      if (found.includes('jars') && poi.jars) poi.jars.seal.visible = false;
+      if (found.includes('bones') && poi.bones) poi.bones.fruit.visible = false;
+    },
+    animate(dt, t) {   // the salt flat glares at noon, and from a distance a mirage of water lies over it
+      const s = poi.saltflat; if (!s) return;
+      const noon = (1 - W.cover) * (1 - W.dust) * smooth(0.45, 0.9, sunElev), d = dist2(player.pos.x, player.pos.z, s.x, s.z);
+      s.salt.material.emissive.setScalar(0.03 * noon);
+      const a = noon * smooth(30, 70, d) * (1 - smooth(300, 480, d)) * (0.75 + 0.25 * Math.sin(t * 1.7) * Math.sin(t * 0.63));
+      s.mirage.visible = a > 0.01; s.mirage.material.opacity = 0.35 * a; s.mirage.scale.set(1 + 0.04 * Math.sin(t * 0.9), 1, 1 + 0.04 * Math.cos(t * 0.7));
+    },
+  };
+}
 /* ============================ world: sand test (temporary, only with ?world=sandtest) ============================ */
 // A small flat-ish patch of sand whose dunes blend into WORLD.endless at the bounds: for testing the endless sand. Not a journey.
 if (params.get('world') === 'sandtest') {
@@ -2937,61 +3157,110 @@ for (const p of POIS) interactables.push({ x: p.x, z: p.z, r: p.r * 0.6 + (p.ins
   label: () => state.found.includes(p.id) ? (LORE[p.id].again || 'look again') : 'look closer',
   act: () => { const first = discover(p); const extra = POI_ACT[p.id]?.(p, first); showLore(p, extra || ''); if (first) toast(`Added to your journal: ${LORE[p.id].title.toLowerCase()}.`); } });
 
-/* ============================ sheep ============================ */
-const sheep = [];
+/* ============================ herds: sheep, camels ============================ */
+// WORLD.flocks: [{ site, n, r: [min, max] in multiples of the site's flat radius, kind: 'sheep' (default) | 'camel' }]. WORLD.life (all optional):
+// { flockTrees, flockTop, soarers: { n, scale, height, color, cry }, pilgrim: { cloak, hood, camels }, lizards, say: { hawk, camels, lizard, caravan } }
+const LIFE = { flockTrees: ['round'], flockTop: 5.5, say: {}, ...WORLD.life };
+const sheep = [];   // every herd animal, whatever its kind
+let camelParts = null;
+function makeCamel(pack) {   // faces +x, ~2.8 m tall; the neck pivots at the shoulder (grazing), the legs at the hips (walking)
+  const P = camelParts ||= { body: new THREE.SphereGeometry(1, 10, 7), hump: new THREE.SphereGeometry(0.6, 9, 6), neck: new THREE.CylinderGeometry(0.13, 0.21, 1.2, 7).translate(0, 0.6, 0),
+    head: new THREE.BoxGeometry(0.62, 0.27, 0.25), leg: new THREE.CylinderGeometry(0.085, 0.06, 1.58, 6).translate(0, -0.79, 0), coat: toon('#c49a66'), dark: toon('#a07a4e') };
+  const g = new THREE.Group(), torso = new THREE.Group(); g.add(torso);
+  const body = new THREE.Mesh(P.body, P.coat); body.scale.set(1.25, 0.62, 0.55); body.position.y = 1.82; torso.add(body);
+  const hump = new THREE.Mesh(P.hump, P.coat); hump.scale.set(1, 0.85, 0.8); hump.position.set(-0.1, 2.3, 0); torso.add(hump);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.6, 5), P.dark); tail.position.set(-1.25, 1.6, 0); tail.rotation.z = -0.25; torso.add(tail);
+  const neck = new THREE.Group(); neck.position.set(1.0, 1.95, 0); torso.add(neck);
+  const nm = new THREE.Mesh(P.neck, P.coat); nm.rotation.z = -0.6; neck.add(nm);
+  const head = new THREE.Mesh(P.head, P.coat); head.position.set(0.88, 1.02, 0); head.rotation.z = -0.15; neck.add(head);
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.12, 0.05), P.dark); ear.position.set(0.62, 1.2, s * 0.1); neck.add(ear); }
+  const legs = [];
+  for (const [lx, lz] of [[0.75, 0.22], [0.75, -0.22], [-0.78, 0.22], [-0.78, -0.22]]) { const l = new THREE.Mesh(P.leg, P.dark); l.position.set(lx, 1.62, lz); g.add(l); legs.push(l); }
+  if (pack) {   // a caravan camel: a blanket over the hump, bundles either side, a bell at the throat
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, 1.25), toon('#3d4a7a')); bl.position.set(-0.1, 2.66, 0); torso.add(bl);
+    for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.5, 0.3), toon(s > 0 ? '#7a5a3e' : '#8a6a48')); b.position.set(-0.1, 2.15, s * 0.62); b.rotation.x = s * 0.1; torso.add(b); }
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), toon('#b08a3a')); bell.position.set(0.25, 0.45, 0); neck.add(bell);
+  }
+  return { g, torso, head: neck, legs };
+}
+function couch(c) { c.torso.position.y = -1.1; c.legs.forEach(l => l.visible = false); }   // a camel lying down, legs folded out of sight
+const woolGeo = blobGeo({ count: 5, spread: 0.45, rad: 0.42, detail: 1, lump: 0.08 }); woolGeo.scale(1.35, 0.95, 0.9);
+const wool = new THREE.MeshToonMaterial({ color: 0xefe8d8, gradientMap: gradTex, vertexColors: true }), dark = toon('#3b3530');
+const legGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.5, 5); legGeo.translate(0, -0.25, 0);
+function makeSheep() {
+  const g = new THREE.Group(), body = new THREE.Mesh(woolGeo, wool); body.position.y = 0.75; g.add(body);
+  const head = new THREE.Group(); head.position.set(0.62, 0.85, 0); const hm = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.3, 0.26), dark); hm.position.x = 0.12; head.add(hm);
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.16), dark); ear.position.set(0.02, 0.1, s * 0.18); head.add(ear); }
+  g.add(head);
+  for (const [lx, lz] of [[0.35, 0.18], [0.35, -0.18], [-0.35, 0.18], [-0.35, -0.18]]) { const l = new THREE.Mesh(legGeo, dark); l.position.set(lx, 0.5, lz); g.add(l); }
+  return { g, head };
+}
+// spread: scatter around the flock's centre; roam: wander radius; walk/flee in m/s; shy: how close you may come; graze: head (neck) angle while grazing
+const HERD = {
+  sheep: { make: makeSheep, spread: 12, roam: 14, walk: 0.55, flee: 1.6, fleeTo: 7, shy: 3.5, bob: 9, graze: -0.75, tinkle: 0.25, call: (d, pan) => amb.baa(d, pan) },
+  camel: { make: () => makeCamel(false), spread: 26, roam: 22, walk: 0.38, flee: 0.8, fleeTo: 5, shy: 4.5, bob: 2.6, graze: -1.05, tinkle: 0, dry: true, lie: 0.4, call: (d, pan) => amb.grunt(d, pan) },
+};
 {
-  const woolGeo = blobGeo({ count: 5, spread: 0.45, rad: 0.42, detail: 1, lump: 0.08 }); woolGeo.scale(1.35, 0.95, 0.9);
-  const wool = new THREE.MeshToonMaterial({ color: 0xefe8d8, gradientMap: gradTex, vertexColors: true }), dark = toon('#3b3530');
-  const legGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.5, 5); legGeo.translate(0, -0.25, 0);
-  function flock(site, n, rMin, rMax) {
-    const c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
+  function flock(site, n, rMin, rMax, kind) {
+    const K = HERD[kind], c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
     for (let i = 0; i < n; i++) {
-      const g = new THREE.Group(), body = new THREE.Mesh(woolGeo, wool); body.position.y = 0.75; g.add(body);
-      const head = new THREE.Group(); head.position.set(0.62, 0.85, 0); const hm = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.3, 0.26), dark); hm.position.x = 0.12; head.add(hm);
-      for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.16), dark); ear.position.set(0.02, 0.1, s * 0.18); head.add(ear); }
-      g.add(head);
-      for (const [lx, lz] of [[0.35, 0.18], [0.35, -0.18], [-0.35, 0.18], [-0.35, -0.18]]) { const l = new THREE.Mesh(legGeo, dark); l.position.set(lx, 0.5, lz); g.add(l); }
-      const x = c.x + (rand() - .5) * 12, z = c.z + (rand() - .5) * 12;
+      const a = K.make(), g = a.g;
+      let x = c.x + (rand() - .5) * K.spread, z = c.z + (rand() - .5) * K.spread;
+      const q = K.dry && pondAt(x, z, 1.4); if (q) { const a = Math.atan2(z - q.z, x - q.x); x = q.x + Math.cos(a) * q.r * 1.5; z = q.z + Math.sin(a) * q.r * 1.5; }   // camels keep out of the pool
       g.position.set(x, groundAt(x, z), z); g.scale.setScalar(0.9 + rand() * 0.25);
       scene.add(shadowed(g));
-      sheep.push({ g, head, home: c, tx: x, tz: z, wait: rand() * 8, graze: rand() * 6, phase: rand() * 10, baa: 10 + rand() * 30 });
+      const s = { ...a, K, home: c, tx: x, tz: z, wait: rand() * 8, graze: rand() * 6, phase: rand() * 10, baa: 10 + rand() * 30 };
+      if (K.lie && hash1(x * 0.37 + z) < K.lie) { s.lying = true; couch(a); g.rotation.y = hash1(z) * 6.28; }   // some camels rest all day
+      sheep.push(s);
     }
   }
-  for (const f of WORLD.flocks || []) { const s = siteById[f.site]; flock(s, f.n, s.flat * f.r[0], s.flat * f.r[1]); }
+  for (const f of WORLD.flocks || []) { const s = siteById[f.site]; flock(s, f.n, s.flat * f.r[0], s.flat * f.r[1], f.kind || 'sheep'); }
 }
+function walkLegs(legs, ph, k) { if (legs) legs.forEach((l, i) => l.rotation.z = (i % 2 ? 1 : -1) * Math.sin(ph) * 0.32 * k); }   // camels pace: both legs on a side together
 function updateSheep(dt) {
   for (const s of sheep) {
-    const p = s.g.position, dx = s.tx - p.x, dz = s.tz - p.z, d = Math.hypot(dx, dz);
+    const K = s.K, p = s.g.position, dx = s.tx - p.x, dz = s.tz - p.z, d = Math.hypot(dx, dz);
     const pd = dist2(p.x, p.z, player.pos.x, player.pos.z);
-    if (pd < 3.5 && s.wait > -1) { const a = Math.atan2(p.z - player.pos.z, p.x - player.pos.x) + (Math.random() - .5); s.tx = p.x + Math.cos(a) * 7; s.tz = p.z + Math.sin(a) * 7; s.wait = -1; }
+    if (K.dry && pd < 7 && LIFE.say.camels) hint('camels', LIFE.say.camels);
+    if (s.lying) {   // chewing, looking about
+      s.graze += dt; s.head.rotation.z = Math.sin(s.graze * 0.23) * 0.2 - 0.15; s.head.rotation.y = Math.sin(s.graze * 0.11) * 0.4;
+      if ((s.baa -= dt) < 0) { s.baa = 40 + Math.random() * 60; if (pd < 35 && nightF < 0.6) K.call(pd, panFor(p.x, p.z)); }
+      continue;
+    }
+    if (pd < K.shy && s.wait > -1) { const a = Math.atan2(p.z - player.pos.z, p.x - player.pos.x) + (Math.random() - .5); s.tx = p.x + Math.cos(a) * K.fleeTo; s.tz = p.z + Math.sin(a) * K.fleeTo; s.wait = -1; }
     if (d > 0.3) {
-      const sp = s.wait < 0 ? 1.6 : 0.55; p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; p.y = groundAt(p.x, p.z) + Math.abs(Math.sin((s.phase += dt * 9))) * 0.04;
+      const sp = s.wait < 0 ? K.flee : K.walk; p.x += dx / d * sp * dt; p.z += dz / d * sp * dt; p.y = groundAt(p.x, p.z) + Math.abs(Math.sin((s.phase += dt * K.bob))) * 0.04;
       const want = Math.atan2(-dz, dx); let diff = want - s.g.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff)); s.g.rotation.y += diff * Math.min(1, dt * 4);
-      s.head.rotation.z = lerp(s.head.rotation.z, 0, dt * 3);
+      s.head.rotation.z = lerp(s.head.rotation.z, 0, dt * 3); walkLegs(s.legs, s.phase, sp / K.walk * 0.8);
     } else {
       if (s.wait < 0) s.wait = 4 + Math.random() * 10;
-      s.wait -= dt; s.graze += dt; s.head.rotation.z = lerp(s.head.rotation.z, Math.sin(s.graze * 0.7) > -0.3 ? -0.75 : 0, dt * 2);
-      if (s.wait <= 0) { const a = Math.random() * 6.28, r = Math.random() * 14; s.tx = s.home.x + Math.cos(a) * r; s.tz = s.home.z + Math.sin(a) * r; if (pathDist(s.tx, s.tz) < 3) { s.tx = p.x; s.tz = p.z; } s.wait = 0.01; }
+      s.wait -= dt; s.graze += dt; s.head.rotation.z = lerp(s.head.rotation.z, Math.sin(s.graze * 0.7) > -0.3 ? K.graze : 0, dt * 2); walkLegs(s.legs, s.phase, 0);
+      if (s.wait <= 0) { const a = Math.random() * 6.28, r = Math.random() * K.roam; s.tx = s.home.x + Math.cos(a) * r; s.tz = s.home.z + Math.sin(a) * r; if (pathDist(s.tx, s.tz) < 3 || (K.dry && pondAt(s.tx, s.tz, 1.3))) { s.tx = p.x; s.tz = p.z; } s.wait = 0.01; }
     }
     s.baa -= dt;
-    if (s.baa < 0) { s.baa = 15 + Math.random() * 40; if (pd < 45 && nightF < 0.6) amb.baa(pd, panFor(p.x, p.z)); }
-    if (d > 0.3 && Math.random() < dt * 0.25 && pd < 30) amb.tinkle(pd, panFor(p.x, p.z));
+    if (s.baa < 0) { s.baa = (K.dry ? 50 : 15) + Math.random() * 40; if (pd < 45 && nightF < 0.6) K.call(pd, panFor(p.x, p.z)); }
+    if (K.tinkle && d > 0.3 && Math.random() < dt * K.tinkle && pd < 30) amb.tinkle(pd, panFor(p.x, p.z));
   }
 }
 
-/* ============================ the returning pilgrim ============================ */
+/* ============================ the returning pilgrim (a small caravan in the desert) ============================ */
+const PILGRIM = { cloak: '#5d6b80', hood: '#4a5568', camels: 0, ...LIFE.pilgrim };
 const pilgrim = { g: new THREE.Group(), active: false, t: 0, greeted: false, done: false, bob: 0, wait: 0 };
 {
-  const g = pilgrim.g, cloak = toon('#5d6b80');
+  const g = pilgrim.g, cloak = toon(PILGRIM.cloak);
   const body = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.45, 10), cloak); body.position.y = 0.72; g.add(body);
   const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), cloak); shoulders.scale.set(1.15, 0.7, 1); shoulders.position.y = 1.38; g.add(shoulders);
-  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), toon('#4a5568')); hood.position.set(-0.03, 1.66, 0); g.add(hood);
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), toon(PILGRIM.hood)); hood.position.set(-0.03, 1.66, 0); g.add(hood);
   const face = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), toon('#d9b08c')); face.position.set(0.12, 1.63, 0); g.add(face);
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.45, 0.4), toon('#7a6a4a')); pack.position.set(-0.3, 1.2, 0); g.add(pack);
   const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1.9, 6), toon('#8a6644')); staff.position.set(0.25, 0.95, 0.32); staff.rotation.x = -0.08; g.add(staff);
   const r = rib(0.35, '#e0b964'); r.position.set(0.25, 1.88, 0.32); g.add(r); pilgrim.ribbon = r;
   g.visible = false; scene.add(shadowed(g));
 }
+// the caravan: camels on a lead rope behind the walker
+const caravan = Array.from({ length: PILGRIM.camels }, () => { const c = makeCamel(true); c.g.visible = false; c.g.scale.setScalar(0.95); scene.add(shadowed(c.g)); c.phase = 0; return c; });
+const rope = caravan.length ? new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0x4a3a2a })) : null;
+if (rope) { rope.frustumCulled = false; rope.visible = false; scene.add(rope); }
 let playerT = 0;   // player's progress along the route (0..1)
 function routeProgress() {
   let best = 0, bd = 1e9; for (let i = 0; i < route.length; i += 2) { const d = dist2(route[i][0], route[i][1], player.pos.x, player.pos.z); if (d < bd) { bd = d; best = i; } }
@@ -3025,17 +3294,71 @@ function updatePilgrim(dt) {
   }
   if (pilgrim.t < 0.012) { pilgrim.done = true; pilgrim.g.visible = false; }
 }
+const _v = new THREE.Vector3(), _w = new THREE.Vector3();
+function seen(x, y, z, k) { _v.set(x - camera.position.x, y - camera.position.y, z - camera.position.z).normalize(); camera.getWorldDirection(_w); return _v.dot(_w) > k; }
+function updateCaravan(dt) {
+  if (!rope) return;
+  const vis = pilgrim.g.visible; rope.visible = vis; caravan.forEach(c => c.g.visible = vis); if (!vis) return;
+  const L = routeCum[routeCum.length - 1], walking = pilgrim.wait <= 0 && dt > 0;
+  caravan.forEach((c, i) => {   // each camel follows the walker's line a few steps behind
+    const p = routeAt(pilgrim.t + (2.8 + i * 3.3) / L), l = Math.hypot(p.dx, p.dz) || 1, x = p.x + p.dz / l * 1.4, z = p.z - p.dx / l * 1.4;
+    if (walking) c.phase += dt * 3.4;
+    c.g.position.set(x, groundAt(x, z) + (walking ? Math.abs(Math.sin(c.phase)) * 0.05 : 0), z); c.g.rotation.y = Math.atan2(p.dz, -p.dx);
+    walkLegs(c.legs, c.phase, walking ? 1 : 0); c.head.rotation.z = walking ? Math.sin(c.phase * 2) * 0.05 : lerp(c.head.rotation.z, -0.2, dt);
+    if (walking && i === 0 && Math.random() < dt * 0.5) { const pd = dist2(x, z, player.pos.x, player.pos.z); if (pd < 40) amb.tinkle(pd, panFor(x, z), 720); }
+  });
+  // the lead rope: from the walker's hand, sagging, to the first camel's head
+  const a = pilgrim.g.localToWorld(_v.set(0.2, 1.05, -0.28)), b = caravan[0].head.children[1].getWorldPosition(_w), P = rope.geometry.attributes.position;
+  P.setXYZ(0, a.x, a.y, a.z); P.setXYZ(1, (a.x + b.x) / 2, Math.min(a.y, b.y) - 0.45, (a.z + b.z) / 2); P.setXYZ(2, b.x, b.y, b.z); P.needsUpdate = true;
+  const g0 = pilgrim.g.position, d = dist2(g0.x, g0.z, player.pos.x, player.pos.z);
+  if (!pilgrim.greeted && LIFE.say.caravan && d > 45 && d < 180 && seen(g0.x, g0.y + 2, g0.z, 0.85)) hint('caravan', LIFE.say.caravan);
+}
+
+/* ============================ lizards (optional: WORLD.life.lizards) ============================ */
+// a few lizards bask on sunny rocks near you and dart away when you come close
+const lizards = LIFE.lizards ? Array.from({ length: 3 }, () => {
+  const g = new THREE.Group(), m = toon('#a8855a');
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.16, 2, 6), m); body.rotation.z = Math.PI / 2; body.scale.set(1, 1, 0.75); body.position.y = 0.05; g.add(body);
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.3, 5), m); tail.rotation.z = Math.PI / 2; tail.position.set(-0.24, 0.04, 0); g.add(tail);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 4), m); head.scale.set(1.5, 0.8, 1); head.position.set(0.15, 0.06, 0); g.add(head);
+  for (const [lx, lz] of [[0.07, 0.07], [0.07, -0.07], [-0.07, 0.07], [-0.07, -0.07]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.07), m); l.position.set(lx, 0.02, lz); g.add(l); }
+  g.scale.setScalar(1.4); g.visible = false; scene.add(g); return { g, rock: null, run: 0, vx: 0, vz: 0 };
+}) : [];
+let lizT = 1;
+function updateLizards(dt) {
+  if (!lizards.length) return;
+  const px = player.pos.x, pz = player.pos.z, sunny = sunElev > 0.25 && W.rain < 0.2 && W.dust < 0.3 && W.cover < 0.7;
+  if ((lizT -= dt) < 0) {
+    lizT = 3;
+    for (const L of lizards) if (!L.g.visible && sunny && Math.random() < 0.4) {
+      const rocks = veg.rock.filter(r => { const d = dist2(r.x, r.z, px, pz); return d > 12 && d < 45 && !lizards.some(o => o.rock === r); }); if (!rocks.length) break;
+      const r = rocks[Math.floor(Math.random() * rocks.length)], a = Math.random() * 6.28;
+      L.rock = r; L.run = 0; L.g.position.set(r.x + Math.cos(a) * r.s * 0.35, r.h + r.s * 0.6, r.z + Math.sin(a) * r.s * 0.35); L.g.rotation.y = Math.random() * 6.28; L.g.visible = true;
+    }
+  }
+  for (const L of lizards) {
+    if (!L.g.visible) continue; const p = L.g.position, d = dist2(p.x, p.z, px, pz);
+    if (L.run <= 0 && (!sunny || d > 70)) { L.g.visible = false; L.rock = null; continue; }
+    if (L.run <= 0 && d < 6) {
+      L.run = 0.6; const a = Math.atan2(p.z - pz, p.x - px) + (Math.random() - .5) * 1.2; L.vx = Math.cos(a) * 6; L.vz = Math.sin(a) * 6; L.g.rotation.y = Math.atan2(-L.vz, L.vx);
+      if (LIFE.say.lizard && seen(p.x, p.y, p.z, 0.6)) hint('lizard', LIFE.say.lizard);
+    }
+    if (L.run > 0) { L.run -= dt; p.x += L.vx * dt; p.z += L.vz * dt; p.y = Math.max(groundAt(p.x, p.z) + 0.02, p.y - dt * 4); if (L.run <= 0) { L.g.visible = false; L.rock = null; } }
+  }
+}
 
 /* ============================ birds ============================ */
 const birdMat = new THREE.MeshBasicMaterial({ color: 0x34343c, side: THREE.DoubleSide });
 const wingGeo = new THREE.BufferGeometry(); wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.08, 0, 0, 0.1, 0.55, 0, 0.02], 3));
-function makeBird(scale = 1) {
-  const g = new THREE.Group(), l = new THREE.Mesh(wingGeo, birdMat), r = new THREE.Mesh(wingGeo, birdMat); r.scale.x = -1;
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.07, 5, 4), birdMat); body.scale.set(1, 0.8, 2.2);
+function makeBird(scale = 1, mat = birdMat) {
+  const g = new THREE.Group(), l = new THREE.Mesh(wingGeo, mat), r = new THREE.Mesh(wingGeo, mat); r.scale.x = -1;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.07, 5, 4), mat); body.scale.set(1, 0.8, 2.2);
   g.add(l, r, body); g.scale.setScalar(scale); g.userData = { l, r }; g.visible = false; scene.add(g); return g;
 }
-const flockBirds = Array.from({ length: 8 }, () => makeBird(1.1)), soarers = Array.from({ length: 3 }, () => makeBird(4));
-let flockT = 25, flockLife = 0;
+// soaring birds: big birds over the valley, a hawk over the sand (WORLD.life.soarers)
+const SOAR = { n: 3, scale: 4, height: 90, ...LIFE.soarers };
+const flockBirds = Array.from({ length: 8 }, () => makeBird(1.1)), soarers = Array.from({ length: SOAR.n }, () => makeBird(SOAR.scale, SOAR.color ? new THREE.MeshBasicMaterial({ color: SOAR.color, side: THREE.DoubleSide }) : birdMat));
+let flockT = 25, flockLife = 0, cryT = 30;
 const flockVel = new THREE.Vector3();
 function updateBirds(dt) {
   const t = U.uTime.value, day = sunElev > 0.02 && W.rain < 0.35 && W.wind < 1.6;
@@ -3043,11 +3366,11 @@ function updateBirds(dt) {
   flockT -= dt;
   if (flockT < 0 && day) {
     flockT = 35 + Math.random() * 60;
-    let tree = null, bd = 32; for (const tr of veg.round) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
+    let tree = null, bd = 32; for (const k of LIFE.flockTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
     if (tree) {
       flockLife = 8; const away = new THREE.Vector3(tree.x - player.pos.x, 0, tree.z - player.pos.z).normalize();
       flockVel.set(away.x * 8, 4.5, away.z * 8);
-      flockBirds.forEach((b, i) => { b.visible = true; b.position.set(tree.x + (Math.random() - .5) * 3, tree.h + 5.5 * tree.s + Math.random() * 1.5, tree.z + (Math.random() - .5) * 3); b.userData.ph = Math.random() * 6; b.userData.off = new THREE.Vector3((Math.random() - .5) * 3, (Math.random() - .5) * 2, (Math.random() - .5) * 3); });
+      flockBirds.forEach((b, i) => { b.visible = true; b.position.set(tree.x + (Math.random() - .5) * 3, tree.h + LIFE.flockTop * tree.s + Math.random() * 1.5, tree.z + (Math.random() - .5) * 3); b.userData.ph = Math.random() * 6; b.userData.off = new THREE.Vector3((Math.random() - .5) * 3, (Math.random() - .5) * 2, (Math.random() - .5) * 3); });
       amb.flutter(bd, panFor(tree.x, tree.z));
     }
   }
@@ -3060,16 +3383,21 @@ function updateBirds(dt) {
     });
     flockVel.y *= 1 - dt * 0.3;
   }
-  // a few big birds soaring high above the valley
+  // a few big birds soaring high above
   soarers.forEach((b, i) => {
     b.visible = day;
     if (!day) return;
     const a = t * (0.05 + i * 0.012) + i * 2.1, cx = player.pos.x + 60 + i * 40, cz = player.pos.z - 120 - i * 50, r = 50 + i * 15;
-    b.position.set(cx + Math.cos(a) * r, groundAt(cx, cz) + 90 + i * 25 + Math.sin(a * 2) * 6, cz + Math.sin(a) * r);
+    b.position.set(cx + Math.cos(a) * r, groundAt(cx, cz) + SOAR.height + i * 25 + Math.sin(a * 2) * 6, cz + Math.sin(a) * r);
     b.lookAt(b.position.x - Math.sin(a) * r, b.position.y, b.position.z + Math.cos(a) * r);
     b.rotation.z += 0.25;
     const flap = Math.sin(t * 0.4 + i) > 0.85 ? Math.sin(t * 9) * 0.5 : 0.08; b.userData.l.rotation.z = flap; b.userData.r.rotation.z = -flap;
   });
+  if (SOAR.cry && day && soarers.length) {   // the hawk's thin cry, now and then; the first time you look up at it, a word
+    const h = soarers[0].position;
+    if ((cryT -= dt) < 0) { cryT = 45 + Math.random() * 90; amb.cry(panFor(h.x, h.z)); }
+    if (LIFE.say.hawk && state.started && seen(h.x, h.y, h.z, 0.93)) hint('hawk', LIFE.say.hawk);
+  }
 }
 
 /* ============================ fish rings, shooting stars, rainbow, smoke ============================ */
@@ -3172,6 +3500,10 @@ function birdActivity(h) {
     h < 17 ? lerp(0.2, 0.5, (h - 15) / 2) : h < 19.5 ? 0.5 : h < 20.5 ? lerp(0.5, 0, h - 19.5) : 0;
 }
 const SONGS = { day: ['birds_chaffinch', 'birds_chiffchaff', 'birds_blackbird'], dusk: ['birds_blackbird', 'birds_blackbird', 'birds_chaffinch'] };
+// The world's mix (WORLD.ambience; these defaults are the valley's). birdTrees: where single songs come from, treeTop: song height × tree scale;
+// dens: what counts as trees for birds, leaves and the owl; open: birdsong away from trees (0 = only among trees); grove: the woodland bed among trees;
+// songs: { day, dusk } recordings; crickets: night insects (× level); owl; hiss: sand blowing over open ground in the wind
+const AMB = { birdTrees: ['round', 'poplar'], treeTop: 5, dens: ['round', 'poplar', 'bush'], open: 1, grove: 0.35, songs: SONGS, crickets: 1, owl: true, hiss: 0, ...WORLD.ambience };
 let songT = 4;
 function placeListener() {
   const L = audio.ctx.listener, t = audio.ctx.currentTime, f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -3181,16 +3513,15 @@ function placeListener() {
 }
 function singFromTree(hour) {
   const near = [];
-  for (const tr of veg.round) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
-  for (const tr of veg.poplar) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const k of AMB.birdTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
   if (!near.length) return;
-  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? SONGS.dusk : SONGS.day;
+  const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? AMB.songs.dusk : AMB.songs.day;
   const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
   const ctx = audio.ctx, t = ctx.currentTime + 0.05, dur = Math.min(b.duration - 1, 5 + Math.random() * 7), off = Math.random() * Math.max(0, b.duration - dur - 0.5);
   const src = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createPanner();
   src.buffer = b; src.playbackRate.value = 0.96 + Math.random() * 0.08;
   Object.assign(p, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 9, rolloffFactor: 1.3 });
-  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + 5 * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + 5 * tree.s, tree.z);
+  if (p.positionX) { p.positionX.value = tree.x; p.positionY.value = tree.h + AMB.treeTop * tree.s; p.positionZ.value = tree.z; } else p.setPosition(tree.x, tree.h + AMB.treeTop * tree.s, tree.z);
   const level = 0.55 * 0.05 / SND[name];
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(level, t + 0.4); g.gain.setValueAtTime(level, t + dur - 0.6); g.gain.linearRampToValueAtTime(0.0001, t + dur);
   src.connect(g).connect(p).connect(amb.bus); src.start(t, off, dur);
@@ -3250,6 +3581,11 @@ const amb = {
     this.whF = ctx.createBiquadFilter(); this.whF.type = 'bandpass'; this.whF.frequency.value = 1100; this.whF.Q.value = 9; this.whG = ctx.createGain(); this.whG.gain.value = 0;
     wh.connect(this.whF).connect(this.whG).connect(this.bus); wh.start();
     this.crickBedG = ctx.createGain(); this.crickBedG.gain.value = 0; this.crickBedG.connect(this.bus); this.crickBed = bedLayer(this.crickBedG);
+    if (AMB.hiss) {   // sand hiss: fine grains skittering over the ground, a bright band of noise that rises and falls with the gusts
+      const hs = ctx.createBufferSource(); hs.buffer = audio.white; hs.loop = true; hs.playbackRate.value = 0.83;
+      this.hissF = ctx.createBiquadFilter(); this.hissF.type = 'bandpass'; this.hissF.frequency.value = 5200; this.hissF.Q.value = 0.7;
+      this.hissG = ctx.createGain(); this.hissG.gain.value = 0; hs.connect(this.hissF).connect(this.hissG).connect(this.bus); hs.start();
+    }
     loadSamples();
     for (const [f, a] of [[98, 0.6], [147, 0.3], [196, 0.12]]) { const o = ctx.createOscillator(); o.frequency.value = f; const g = ctx.createGain(); g.gain.value = a; o.connect(g).connect(this.humG); o.start(); }
   },
@@ -3299,10 +3635,23 @@ const amb = {
     e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.9, t + 0.06); e.gain.setValueAtTime(0.9, t + 0.45); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
     o.connect(form).connect(e).connect(out); o.start(t); vib.start(t); o.stop(t + 0.8); vib.stop(t + 0.8);
   },
-  tinkle(d, pan) {
+  tinkle(d, pan, f0 = 1450) {   // a herd bell (f0: its pitch)
     if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
-    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = 1450 + Math.random() * 200;
+    const out = this.voice(pan), t = audio.ctx.currentTime; out.gain.value = 0.025 * g; const f = f0 + Math.random() * 200;
     this.tone(out, t, 0.35, f, f, 0.7); this.tone(out, t + 0.12, 0.3, f * 1.02, f, 0.5);
+  },
+  grunt(d, pan) {   // a camel's low, gurgling complaint
+    if (!this.ready || audio.muted) return; const g = distGain(d, 10); if (g < 0.04) return;
+    const ctx = audio.ctx, out = this.voice(pan, 420), t = ctx.currentTime + 0.02, o = ctx.createOscillator(), e = ctx.createGain(), wob = ctx.createOscillator(), wg = ctx.createGain();
+    out.gain.value = 0.07 * g; o.type = 'sawtooth'; const f = 78 + Math.random() * 22, dur = 0.8 + Math.random() * 0.6; o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.8, t + dur);
+    wob.frequency.value = 13 + Math.random() * 6; wg.gain.value = 0.45; wob.connect(wg).connect(e.gain);
+    e.gain.setValueAtTime(0.0001, t); e.gain.linearRampToValueAtTime(0.5, t + 0.15); e.gain.setValueAtTime(0.5, t + dur - 0.25); e.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(e).connect(out); o.start(t); wob.start(t); o.stop(t + dur + 0.05); wob.stop(t + dur + 0.05);
+  },
+  cry(pan) {   // a hawk, high and far: a thin falling 'kee-eer'
+    if (!this.ready || audio.muted) return;
+    const out = this.voice(pan, 3800), t = audio.ctx.currentTime + 0.02; out.gain.value = 0.018;
+    this.tone(out, t, 0.18, 2900, 3100, 0.6); this.tone(out, t + 0.2, 1.0, 3200, 2100, 0.8);
   },
   flutter(d, pan) {
     if (!this.ready || audio.muted) return; const g = distGain(d, 15);
@@ -3311,7 +3660,7 @@ const amb = {
 };
 // how many trees are around a spot (birds live where the trees are)
 const TREE_CELL = 30, treeGrid = new Map();
-for (const t of [...veg.round, ...veg.poplar, ...veg.bush]) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
+for (const t of AMB.dens.flatMap(k => veg[k])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
 function treeDensity(x, z) { let n = 0; const cx = Math.floor(x / TREE_CELL), cz = Math.floor(z / TREE_CELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += treeGrid.get((cx + i) + ',' + (cz + j)) || 0; return clamp(n / 25, 0, 1); }
 const waterSpots = [...PONDS.map(p => ({ x: p.x, z: p.z, r: p.r, k: 1 })), ...WELLS.map(w => ({ ...w, r: 1, k: 0.35 })), ...(poi.spring ? [{ x: poi.spring.x, z: poi.spring.z, r: 1, k: 0.7 }] : [])];
 let plipT = 1, owlT = 30, chimeT = 1, lifeT = 0, idleHintT = 240;
@@ -3321,17 +3670,17 @@ function updateAmbience(dt) {
   const dens = treeDensity(px, pz), high = 1 - smooth(150, 230, player.pos.y), calm = 1 - smooth(1.2, 1.9, W.wind);
   // birds by day, with a dawn chorus
   const day = smooth(-0.04, 0.12, sunElev), dawn = hour > 5 && hour < 8.5 ? 2.4 : 1;
-  const rate = 0.45 * day * (0.15 + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
+  const rate = 0.45 * day * (0.15 * AMB.open + dens * 1.1) * (1 - W.rain) * calm * high * dawn;
   placeListener();
   if (haveBirds()) {
     const act = birdActivity(hour) * (1 - W.rain) * calm * high;
     // single songs from nearby trees; long pauses in open country and at midday
     songT -= dt;
-    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 + dens) singFromTree(hour); }
+    if (songT <= 0) { songT = lerp(80, 9, clamp(act * (0.35 + dens), 0, 1)) * (0.6 + Math.random() * 0.8); if (act > 0.05 && Math.random() < 0.5 * AMB.open + dens) singFromTree(hour); }
     // beds only where they belong: the dawn chorus, and a soft woodland murmur deep in groves
     const dawnBed = hour > 5 && hour < 7.8 ? smooth(5, 5.6, hour) * (1 - smooth(7.2, 7.8, hour)) : 0;
     const grove = smooth(0.45, 0.8, dens) * act;
-    const level = clamp(0.55 * dawnBed * (0.4 + dens) + 0.35 * grove, 0, 0.8) * (1 - W.rain) * calm * high;
+    const level = clamp(0.55 * dawnBed * (0.4 * AMB.open + dens) + AMB.grove * grove, 0, 0.8) * (1 - W.rain) * calm * high;
     amb.birdG.gain.setTargetAtTime(audio.muted ? 0 : level, t, 3);
     if (level > 0.02) runBed(amb.birdBed, dawnBed > 0.1 ? ['birds_dawn'] : ['birds_forest'], null);
   } else if (Math.random() < rate * dt * 0.5) amb.bird();
@@ -3340,13 +3689,18 @@ function updateAmbience(dt) {
   amb.leavesG.gain.setTargetAtTime(audio.muted ? 0 : 0.035 * dens * W.wind * (0.25 + 0.75 * gust), t, 0.35);
   amb.whG.gain.setTargetAtTime(audio.muted ? 0 : 0.05 * alt * smooth(0.7, 1.8, W.wind) * (0.3 + 0.7 * gust), t, 0.5);
   amb.whF.frequency.setTargetAtTime(900 + 500 * gust + 200 * W.wind, t, 0.6);
-  owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
+  owlT -= dt; if (owlT < 0) { owlT = 35 + Math.random() * 70; if (AMB.owl && nightF > 0.7 && dens > 0.2 && W.rain < 0.3) amb.owl(); }
   const crick = nightF * (1 - W.rain) * calm * high * (1 - dens * 0.4);
   if (buf.crickets) {
     amb.crickG.gain.setTargetAtTime(0, t, 0.5);
-    amb.crickBedG.gain.setTargetAtTime(audio.muted ? 0 : 0.7 * crick, t, 2);
+    amb.crickBedG.gain.setTargetAtTime(audio.muted ? 0 : 0.7 * crick * AMB.crickets, t, 2);
     if (crick > 0.02) runBed(amb.crickBed, ['crickets']);
-  } else amb.crickG.gain.setTargetAtTime(0.006 * crick, t, 1.5);
+  } else amb.crickG.gain.setTargetAtTime(0.006 * crick * AMB.crickets, t, 1.5);
+  if (amb.hissG) {   // out on open sand the gusts are heard as a hiss; little of it among palms or under shelter, a roar of it in a sandstorm
+    const s = siteHere(), open = (1 - dens * 0.8) * (s && (s.cover || s.kind === 'village') ? 0.35 : 1);
+    amb.hissG.gain.setTargetAtTime(audio.muted ? 0 : AMB.hiss * open * (0.012 * smooth(0.3, 1.4, W.wind) * (0.15 + 0.85 * gust * gust) + 0.03 * W.dust), t, 0.4);
+    amb.hissF.frequency.setTargetAtTime(4200 + 1800 * gust + 600 * W.dust, t, 0.6);
+  }
   // water nearby
   let wd = 1e9, ws = null; for (const s of waterSpots) { const d = Math.max(0, dist2(px, pz, s.x, s.z) - s.r); if (d / s.k < wd) { wd = d / s.k; ws = s; } }
   const wg = ws ? distGain(wd, 9) * ws.k : 0;
@@ -3360,7 +3714,8 @@ function updateAmbience(dt) {
 }
 function updateLife(dt, dtGame, running) {
   if ((lifeT -= dt) < 0) { lifeT = 0.5; const rp = routeProgress(); playerT = rp.t; }
-  updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateBirds(dt); updateRings(dt);
+  updateLore(dt); updateSheep(dt); updatePilgrim(running ? dt : 0); updateCaravan(running ? dt : 0); updateLizards(dt); updateBirds(dt); updateRings(dt);
+  WORLD.discoveries.animate?.(dt, U.uTime.value);
   updateShootingStar(dt); updateRainbow(); updateSmoke();
   for (const h of poiAnim) { h.rotation.x = Math.sin(U.uTime.value * (1.3 + W.wind) + h.id) * 0.25 * W.wind; h.rotation.z = Math.cos(U.uTime.value * 1.1 + h.id * 0.7) * 0.15 * W.wind; }
   updateAmbience(dt);
