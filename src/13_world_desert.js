@@ -170,10 +170,6 @@ float outerHeight(vec2 p) {
       snow: ['The rain turns to sleet in the cold air.', 'The sleet turns back to rain.'],
       follow: ['You follow the cairns north. Look around as you walk; move to take over.', 'You follow the cairns back south.'],
     },
-    discoveries: { lore: {}, build: {}, act: {} },   // 13_world_desert_pois.js fills these
-    buildPlaces(site) {   // 13_world_desert_places.js replaces this stub
-      const S = site.temple, st = menhir(1.4, 4.5, 0.9, 3.3); st.position.set(S.x, groundAt(S.x, S.z) - 0.3, S.z); scene.add(shadowed(st)); addCollider(S.x, S.z, 1.0, 4.5);
-      return { goal: { x: S.x, z: S.z - 4, r: 2.4 } };
-    },
+    discoveries: { lore: {}, build: {}, act: {} },   // 13_world_desert_pois.js fills these; buildPlaces, house and well are in 13_world_desert_places.js
   };
 }

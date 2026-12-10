@@ -170,7 +170,7 @@ if (mode !== 'baseline') {
     let next = null; try { next = JSON.parse(localStorage.getItem('traveler.next')); } catch {} return { walked: JSON.parse(localStorage.getItem('traveler.walked') || '[]'), next, ids: g.WORLD_IDS, save: !!localStorage.getItem('traveler.save.v2'), sus: !!localStorage.getItem('traveler.suspend.v1'), number: g.journey.number }; });
   ok('ringing the goal records the world, picks the next and clears the saves', r.walked.length === 1 && r.walked[0] === 'valley' && r.ids.includes(r.next) && !r.save && !r.sus && r.number === 2, JSON.stringify(r));
   await p.waitForFunction(() => /Your journey is complete/.test(document.getElementById('card')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
-  r = await ev(p, () => document.getElementById('card')?.textContent || ''); ok('the end card says the journey is complete and names the next world', r.includes('Your journey is complete') && r.includes('the Valley'), r.slice(0, 120));
+  r = await ev(p, () => document.getElementById('card')?.textContent || ''); ok('the end card says the journey is complete and names the next world', r.includes('Your journey is complete') && r.includes('the Long Sand'), r.slice(0, 120));
   ok('no errors (journeys)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
   await ev(p, () => localStorage.clear()); await p.close();
 
@@ -217,7 +217,7 @@ if (mode !== 'baseline') {
   await ev(p, () => { localStorage.clear(); localStorage.setItem('traveler.walked', '["valley"]'); });
   await p.goto(U('debug&q=low&grass=4')); await p.waitForSelector('#b-new', { timeout: 240000 });
   r = await ev(p, () => ({ card: document.getElementById('card')?.textContent || '', walked: !!document.querySelector('#card .walked, .walked'), world: _game.world }));
-  ok('the title shows "Journey 2" and the walked worlds', r.card.includes('Journey 2') && r.walked && r.world === 'valley', JSON.stringify({ ...r, card: r.card.slice(0, 120) }));
+  ok('the title shows "Journey 2" and the walked worlds', r.card.includes('Journey 2') && r.walked && r.world === 'desert', JSON.stringify({ ...r, card: r.card.slice(0, 120) }));
   ok('no errors (migration, title)', p.errors.length === 0, p.errors.slice(0, 2).join(' | '));
   await ev(p, () => localStorage.clear()); await p.close();
 }
