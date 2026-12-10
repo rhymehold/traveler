@@ -340,7 +340,7 @@ function updateFx() {
   const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), clear = (1 - W.cover) * (1 - W.rain) * (1 - W.dust);
   fxU.uAspect.value = camera.aspect;
   if (SHIMMER) {
-    const heat = typeof heatF !== 'undefined' ? clamp(heatF, 0, 1) : 0;
+    const heat = clamp(heatF, 0, 1);
     fxU.uHorY.value = 0.5 - 0.5 * Math.tan(player.pitch) / tf;
     fxU.uShim.value = WORLD.sky.shimmer * (0.35 + heat) * smooth(0.05, 0.5, sunElev) * clear;
     if (shimmerPass) { shimmerPass.enabled = fxU.uShim.value > 0.0005; shimmerPass.uniforms.uTime.value = U.uTime.value; }

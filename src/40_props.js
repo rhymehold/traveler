@@ -181,7 +181,7 @@ function updateChunks() {
 // Forage on its host plants (WORLD.forage): one instanced mesh of fruit per kind, fruit.count per plant, around the host's anchor
 const FORAGE_HOSTS = [], ZERO = new THREE.Matrix4().makeScale(0, 0, 0), fruitAt = new THREE.Vector3();
 for (const f of FORAGE) {
-  const F = f.fruit, hosts = (veg[f.host] || []).filter(b => b.forage === f), anchor = VEG_TYPES[f.host].anchor;
+  const F = f.fruit, hosts = (veg[f.host] || []).filter(b => b.forage === f), anchor = VEG_TYPES[f.host]?.anchor;
   f.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(F.size, 1), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradTex, emissive: F.emissive ?? 0x330000 }), hosts.length * F.count);
   let k = 0;
   for (const b of hosts) {

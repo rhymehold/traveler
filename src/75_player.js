@@ -67,14 +67,14 @@ function shadeAt(x, z, y) {
 
 /* ============================ needs ============================ */
 const warned = {};
-let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the grade pass; shade is smoothed, sampled every 0.3 s
+let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the shimmer; shade is smoothed, sampled every 0.3 s
 function updateNeeds(dtGame, dtReal) {
   if (!state.started && !PREVIEW) return;
   const T = TUNING, Wm = T.warmth, [lo, hi] = Wm.comfort;
   const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? T.strideCost : 1;
   if ((shadeT -= dtReal) <= 0) { shadeT = 0.3; shadeRaw = shadeAt(player.pos.x, player.pos.z, player.pos.y + 1.2); }
   shade += (shadeRaw - shade) * Math.min(1, dtReal * 1.5);
-  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * smooth(0.4, 0.95, sunElev);
+  const sunWarm = (1 - W.cover) * (1 - 0.6 * W.dust) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * (1 - 0.6 * W.dust) * smooth(0.4, 0.95, sunElev);
   n.food = Math.max(0, n.food - hrs * (moving ? T.hunger.walking : T.hunger.still) * strideF);
   n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm) * (1 + Wm.heatThirst * heatF));
   // warmth drifts toward a target: the air (night↔day), less the chill of altitude, wading and weather, plus the midday sun unless you are in shade;

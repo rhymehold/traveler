@@ -19,7 +19,7 @@ function findInteract() {
   const ci = campInteract(); if (ci) return ci;
   let best = null, bd = 2.6;
   for (const it of interactables) { const d = dist2(player.pos.x, player.pos.z, it.x, it.z) - it.r; if (d < bd && it.avail()) { bd = d; best = it; } }
-  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
+  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: WORLD.text.pond || 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
   return best;
 }
 function eat() {
@@ -58,7 +58,7 @@ function rest() {
     state.needs.warmth = clamp(Math.max(state.needs.warmth, R.warmthAfter), ...TUNING.warmth.comfort); state.faint = 0;
     let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
     if (atCamp) {   // a night in the wild is not a night at the inn
-      const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;
+      const storm = (W.rain > 0.6 || W.dust > 0.6) && W.wind > 1.5, wet = W.rain > 0.4;
       if (storm) { state.needs.warmth = R.campStormWarmth; state.needs.food -= R.campStormFood; woke = 'The storm tore at the tent all night. You slept badly.'; }
       else if (wet) { state.needs.warmth = R.campRainWarmth; woke = 'Rain drummed on the tent all night, but you kept mostly dry.'; }
       packCamp(); woke += ' You pack up your camp.';

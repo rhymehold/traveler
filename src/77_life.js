@@ -44,7 +44,7 @@ const HERD = {
 };
 {
   function flock(site, n, rMin, rMax, kind) {
-    const K = HERD[kind], c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
+    const K = HERD[kind] || HERD.sheep, c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
     for (let i = 0; i < n; i++) {
       const a = K.make(), g = a.g;
       let x = c.x + (rand() - .5) * K.spread, z = c.z + (rand() - .5) * K.spread;
@@ -208,7 +208,7 @@ function updateBirds(dt) {
   flockT -= dt;
   if (flockT < 0 && day) {
     flockT = 35 + Math.random() * 60;
-    let tree = null, bd = 32; for (const k of LIFE.flockTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
+    let tree = null, bd = 32; for (const k of LIFE.flockTrees) for (const tr of veg[k] || []) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
     if (tree) {
       flockLife = 8; const away = new THREE.Vector3(tree.x - player.pos.x, 0, tree.z - player.pos.z).normalize();
       flockVel.set(away.x * 8, 4.5, away.z * 8);

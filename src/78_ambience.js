@@ -34,7 +34,7 @@ function placeListener() {
 }
 function singFromTree(hour) {
   const near = [];
-  for (const k of AMB.birdTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const k of AMB.birdTrees) for (const tr of veg[k] || []) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
   if (!near.length) return;
   const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? AMB.songs.dusk : AMB.songs.day;
   const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
@@ -181,7 +181,7 @@ const amb = {
 };
 // how many trees are around a spot (birds live where the trees are)
 const TREE_CELL = 30, treeGrid = new Map();
-for (const t of AMB.dens.flatMap(k => veg[k])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
+for (const t of AMB.dens.flatMap(k => veg[k] || [])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
 function treeDensity(x, z) { let n = 0; const cx = Math.floor(x / TREE_CELL), cz = Math.floor(z / TREE_CELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += treeGrid.get((cx + i) + ',' + (cz + j)) || 0; return clamp(n / 25, 0, 1); }
 const waterSpots = [...PONDS.map(p => ({ x: p.x, z: p.z, r: p.r, k: 1 })), ...WELLS.map(w => ({ ...w, r: 1, k: 0.35 })), ...(poi.spring ? [{ x: poi.spring.x, z: poi.spring.z, r: 1, k: 0.7 }] : [])];
 let plipT = 1, owlT = 30, chimeT = 1, lifeT = 0, idleHintT = 240;

@@ -55,7 +55,8 @@ const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
 const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
   return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
-    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1 };
+    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1,
+    forage: FORAGE_HOSTS.map(b => b.has ? 0 : b.regrow), wood: WOOD.map(w => w.has ? 0 : w.regrow) };   // picked plants stay picked across a reload
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
 function writeSuspend() {
@@ -76,6 +77,8 @@ function loadSave(s) {
   state.seen = s.seen || {};
   const today = Math.floor(state.gameMin / 1440);
   BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });
+  if (s.forage?.length === FORAGE_HOSTS.length) FORAGE_HOSTS.forEach((b, i) => { if (s.forage[i]) { b.has = false; b.regrow = s.forage[i]; setFruit(b, false); } });
+  if (s.wood?.length === WOOD.length) WOOD.forEach((w, i) => { if (s.wood[i]) { w.has = false; w.regrow = s.wood[i]; setWood(w, i, false); } });
   if (s.pilgrim) { pilgrim.done = true; pilgrim.g.visible = false; }
   WORLD.discoveries.restore?.(state.found, poi);
   placeAtSite(s.site);

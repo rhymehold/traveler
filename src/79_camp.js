@@ -60,7 +60,7 @@ function cookMeal() {
     need = 100 - n.food;
   }
   if (!bread && !Object.keys(ate).length) return toast('You have nothing to cook.');
-  n.warmth = Math.max(n.warmth, Math.min(TUNING.warmth.comfort[1], n.warmth + F.cookWarmth));   // a hot meal warms you, but never past comfort sfx('fire');
+  n.warmth = Math.max(n.warmth, Math.min(TUNING.warmth.comfort[1], n.warmth + F.cookWarmth)); sfx('fire');   // a hot meal warms you, but never past comfort
   const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', ...FORAGE.map(f => ate[f.id] ? `${ate[f.id]} ${f.name[ate[f.id] === 1 ? 0 : 1]}` : '')].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }

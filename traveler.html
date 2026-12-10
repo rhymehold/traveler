@@ -820,10 +820,11 @@ float outerHeight(vec2 p) {
     },
     // measured (clear sky, walking): noon in the sun → 94, in shade → 62, night in the open → 15, a fire → 62; 9h and 15h → 80, 8h and 16h → 66.
     // Heat drinks your water: ~15 an hour at noon in the sun against 7 in the cool hours. Walk at dawn and dusk, rest in shade at noon, keep a fire at night.
-    tuning: { warmth: { night: 15, day: 64, sunHeat: 32, shadeCool: 2, heatUp: 9, heatThirst: 0.8 } },
+    tuning: { warmth: { night: 15, day: 64, sunHeat: 40, shadeCool: 2, heatUp: 9, heatThirst: 0.8 } },
     /* ---- words ---- */
     text: {
       subtitle: 'a pilgrimage to the spring in the red cliffs',
+      pond: 'drink from the pool and fill your waterskin',
       water: 'Only the oases have water. Fill your skin whenever you can.',
       intro: 'Far across the sand, a temple is cut into the cliffs around a spring.<br>Walk there. Drink when you can, keep out of the noon sun, and rest where there is water.',
       setOut: ['Day 1. You leave Tamaret before dawn, while the sand is still cool.', 'The Temple of Aveth waits in the red cliffs far to the north.'],
@@ -2175,7 +2176,7 @@ function updateChunks() {
 // Forage on its host plants (WORLD.forage): one instanced mesh of fruit per kind, fruit.count per plant, around the host's anchor
 const FORAGE_HOSTS = [], ZERO = new THREE.Matrix4().makeScale(0, 0, 0), fruitAt = new THREE.Vector3();
 for (const f of FORAGE) {
-  const F = f.fruit, hosts = (veg[f.host] || []).filter(b => b.forage === f), anchor = VEG_TYPES[f.host].anchor;
+  const F = f.fruit, hosts = (veg[f.host] || []).filter(b => b.forage === f), anchor = VEG_TYPES[f.host]?.anchor;
   f.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(F.size, 1), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradTex, emissive: F.emissive ?? 0x330000 }), hosts.length * F.count);
   let k = 0;
   for (const b of hosts) {
@@ -2664,7 +2665,7 @@ function updateFx() {
   const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), clear = (1 - W.cover) * (1 - W.rain) * (1 - W.dust);
   fxU.uAspect.value = camera.aspect;
   if (SHIMMER) {
-    const heat = typeof heatF !== 'undefined' ? clamp(heatF, 0, 1) : 0;
+    const heat = clamp(heatF, 0, 1);
     fxU.uHorY.value = 0.5 - 0.5 * Math.tan(player.pitch) / tf;
     fxU.uShim.value = WORLD.sky.shimmer * (0.35 + heat) * smooth(0.05, 0.5, sunElev) * clear;
     if (shimmerPass) { shimmerPass.enabled = fxU.uShim.value > 0.0005; shimmerPass.uniforms.uTime.value = U.uTime.value; }
@@ -2971,7 +2972,8 @@ const ofThisWorld = s => s && (s.world || 'valley') === WORLD.id ? s : null;
 const save = ofThisWorld(readKey(SAVE_KEY)), suspended = ofThisWorld(readKey(SUSPEND_KEY));
 function snapshot() {
   return { v: 2, world: WORLD.id, gameMin: state.gameMin, needs: state.needs, inv: state.inv, dist: state.dist, site: state.lastSite, found: state.found,
-    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1 };
+    seen: state.seen, baskets: BASKETS.map(b => b.day), pilgrim: pilgrim.done || pilgrim.greeted, heat: 1,
+    forage: FORAGE_HOSTS.map(b => b.has ? 0 : b.regrow), wood: WOOD.map(w => w.has ? 0 : w.regrow) };   // picked plants stay picked across a reload
 }
 function writeSave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot())); } catch { } dropKey(SUSPEND_KEY); }
 function writeSuspend() {
@@ -2992,6 +2994,8 @@ function loadSave(s) {
   state.seen = s.seen || {};
   const today = Math.floor(state.gameMin / 1440);
   BASKETS.forEach((b, i) => { b.day = s.baskets?.[i] ?? -1; b.loaves.forEach(l => l.visible = b.day !== today); });
+  if (s.forage?.length === FORAGE_HOSTS.length) FORAGE_HOSTS.forEach((b, i) => { if (s.forage[i]) { b.has = false; b.regrow = s.forage[i]; setFruit(b, false); } });
+  if (s.wood?.length === WOOD.length) WOOD.forEach((w, i) => { if (s.wood[i]) { w.has = false; w.regrow = s.wood[i]; setWood(w, i, false); } });
   if (s.pilgrim) { pilgrim.done = true; pilgrim.g.visible = false; }
   WORLD.discoveries.restore?.(state.found, poi);
   placeAtSite(s.site);
@@ -3254,7 +3258,7 @@ function findInteract() {
   const ci = campInteract(); if (ci) return ci;
   let best = null, bd = 2.6;
   for (const it of interactables) { const d = dist2(player.pos.x, player.pos.z, it.x, it.z) - it.r; if (d < bd && it.avail()) { bd = d; best = it; } }
-  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
+  if (!best) { const p = pondAt(player.pos.x, player.pos.z, 1.35); if (p) best = { label: WORLD.text.pond || 'drink from the pond and fill your waterskin', act: () => { state.needs.water = 100; state.inv.skin = 100; sfx('water'); toast('You kneel by the water and drink. Your waterskin is full.'); } }; }
   return best;
 }
 function eat() {
@@ -3293,7 +3297,7 @@ function rest() {
     state.needs.warmth = clamp(Math.max(state.needs.warmth, R.warmthAfter), ...TUNING.warmth.comfort); state.faint = 0;
     let woke = long ? `Day ${Math.floor(state.gameMin / 1440) + 1}. You wake rested.` : 'You feel rested.';
     if (atCamp) {   // a night in the wild is not a night at the inn
-      const storm = W.rain > 0.6 && W.wind > 1.5, wet = W.rain > 0.4;
+      const storm = (W.rain > 0.6 || W.dust > 0.6) && W.wind > 1.5, wet = W.rain > 0.4;
       if (storm) { state.needs.warmth = R.campStormWarmth; state.needs.food -= R.campStormFood; woke = 'The storm tore at the tent all night. You slept badly.'; }
       else if (wet) { state.needs.warmth = R.campRainWarmth; woke = 'Rain drummed on the tent all night, but you kept mostly dry.'; }
       packCamp(); woke += ' You pack up your camp.';
@@ -3407,14 +3411,14 @@ function shadeAt(x, z, y) {
 
 /* ============================ needs ============================ */
 const warned = {};
-let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the grade pass; shade is smoothed, sampled every 0.3 s
+let heatF = 0, shade = 0, shadeRaw = 0, shadeT = 0;   // heatF: how overheated you are (0–1), read by the shimmer; shade is smoothed, sampled every 0.3 s
 function updateNeeds(dtGame, dtReal) {
   if (!state.started && !PREVIEW) return;
   const T = TUNING, Wm = T.warmth, [lo, hi] = Wm.comfort;
   const n = state.needs, hrs = dtGame / 60, moving = player.speed > 0.3, strideF = moving && player.striding ? T.strideCost : 1;
   if ((shadeT -= dtReal) <= 0) { shadeT = 0.3; shadeRaw = shadeAt(player.pos.x, player.pos.z, player.pos.y + 1.2); }
   shade += (shadeRaw - shade) * Math.min(1, dtReal * 1.5);
-  const sunWarm = (1 - W.cover) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * smooth(0.4, 0.95, sunElev);
+  const sunWarm = (1 - W.cover) * (1 - 0.6 * W.dust) * smooth(0.3, 0.7, sunElev) * (1 - shade), midSun = (1 - W.cover) * (1 - 0.6 * W.dust) * smooth(0.4, 0.95, sunElev);
   n.food = Math.max(0, n.food - hrs * (moving ? T.hunger.walking : T.hunger.still) * strideF);
   n.water = Math.max(0, n.water - hrs * (moving ? T.thirst.walking : T.thirst.still) * strideF * (1 + T.thirst.hotSun * sunWarm) * (1 + Wm.heatThirst * heatF));
   // warmth drifts toward a target: the air (night↔day), less the chill of altitude, wading and weather, plus the midday sun unless you are in shade;
@@ -3540,7 +3544,7 @@ const HERD = {
 };
 {
   function flock(site, n, rMin, rMax, kind) {
-    const K = HERD[kind], c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
+    const K = HERD[kind] || HERD.sheep, c = spotNear(site, rMin, rMax, FOOT.map(f => ({ ...f, r: f.r + 6 })));
     for (let i = 0; i < n; i++) {
       const a = K.make(), g = a.g;
       let x = c.x + (rand() - .5) * K.spread, z = c.z + (rand() - .5) * K.spread;
@@ -3704,7 +3708,7 @@ function updateBirds(dt) {
   flockT -= dt;
   if (flockT < 0 && day) {
     flockT = 35 + Math.random() * 60;
-    let tree = null, bd = 32; for (const k of LIFE.flockTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
+    let tree = null, bd = 32; for (const k of LIFE.flockTrees) for (const tr of veg[k] || []) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d < bd && d > 8) { bd = d; tree = tr; } }
     if (tree) {
       flockLife = 8; const away = new THREE.Vector3(tree.x - player.pos.x, 0, tree.z - player.pos.z).normalize();
       flockVel.set(away.x * 8, 4.5, away.z * 8);
@@ -3851,7 +3855,7 @@ function placeListener() {
 }
 function singFromTree(hour) {
   const near = [];
-  for (const k of AMB.birdTrees) for (const tr of veg[k]) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
+  for (const k of AMB.birdTrees) for (const tr of veg[k] || []) { const d = dist2(tr.x, tr.z, player.pos.x, player.pos.z); if (d > 10 && d < 55) near.push(tr); }
   if (!near.length) return;
   const tree = near[Math.floor(Math.random() * near.length)], pool = (hour > 16.5 || hour < 6.5) ? AMB.songs.dusk : AMB.songs.day;
   const name = pool[Math.floor(Math.random() * pool.length)], b = buf[name]; if (!b) return;
@@ -3998,7 +4002,7 @@ const amb = {
 };
 // how many trees are around a spot (birds live where the trees are)
 const TREE_CELL = 30, treeGrid = new Map();
-for (const t of AMB.dens.flatMap(k => veg[k])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
+for (const t of AMB.dens.flatMap(k => veg[k] || [])) { const k = Math.floor(t.x / TREE_CELL) + ',' + Math.floor(t.z / TREE_CELL); treeGrid.set(k, (treeGrid.get(k) || 0) + 1); }
 function treeDensity(x, z) { let n = 0; const cx = Math.floor(x / TREE_CELL), cz = Math.floor(z / TREE_CELL); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += treeGrid.get((cx + i) + ',' + (cz + j)) || 0; return clamp(n / 25, 0, 1); }
 const waterSpots = [...PONDS.map(p => ({ x: p.x, z: p.z, r: p.r, k: 1 })), ...WELLS.map(w => ({ ...w, r: 1, k: 0.35 })), ...(poi.spring ? [{ x: poi.spring.x, z: poi.spring.z, r: 1, k: 0.7 }] : [])];
 let plipT = 1, owlT = 30, chimeT = 1, lifeT = 0, idleHintT = 240;
@@ -4120,7 +4124,7 @@ function cookMeal() {
     need = 100 - n.food;
   }
   if (!bread && !Object.keys(ate).length) return toast('You have nothing to cook.');
-  n.warmth = Math.max(n.warmth, Math.min(TUNING.warmth.comfort[1], n.warmth + F.cookWarmth));   // a hot meal warms you, but never past comfort sfx('fire');
+  n.warmth = Math.max(n.warmth, Math.min(TUNING.warmth.comfort[1], n.warmth + F.cookWarmth)); sfx('fire');   // a hot meal warms you, but never past comfort
   const what = [bread ? `${bread === 1 ? 'a loaf' : bread + ' loaves'}` : '', ...FORAGE.map(f => ate[f.id] ? `${ate[f.id]} ${f.name[ate[f.id] === 1 ? 0 : 1]}` : '')].filter(Boolean).join(' and ');
   toast(`You warm ${what} over the fire and eat slowly. Hot food goes further than cold.`);
 }

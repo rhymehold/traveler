@@ -204,10 +204,11 @@ float outerHeight(vec2 p) {
     },
     // measured (clear sky, walking): noon in the sun → 94, in shade → 62, night in the open → 15, a fire → 62; 9h and 15h → 80, 8h and 16h → 66.
     // Heat drinks your water: ~15 an hour at noon in the sun against 7 in the cool hours. Walk at dawn and dusk, rest in shade at noon, keep a fire at night.
-    tuning: { warmth: { night: 15, day: 64, sunHeat: 32, shadeCool: 2, heatUp: 9, heatThirst: 0.8 } },
+    tuning: { warmth: { night: 15, day: 64, sunHeat: 40, shadeCool: 2, heatUp: 9, heatThirst: 0.8 } },
     /* ---- words ---- */
     text: {
       subtitle: 'a pilgrimage to the spring in the red cliffs',
+      pond: 'drink from the pool and fill your waterskin',
       water: 'Only the oases have water. Fill your skin whenever you can.',
       intro: 'Far across the sand, a temple is cut into the cliffs around a spring.<br>Walk there. Drink when you can, keep out of the noon sun, and rest where there is water.',
       setOut: ['Day 1. You leave Tamaret before dawn, while the sand is still cool.', 'The Temple of Aveth waits in the red cliffs far to the north.'],
