@@ -125,11 +125,11 @@ Systems, turned (mostly `tuning` overrides):
 - **Path:** cairns and posts instead of a trodden path. Follow-the-path follows the cairn line. Sand drifts partly hide it.
 
 Content:
-- [ ] Terrain: dunes (ridged noise aligned to the wind), rock shelves and mesas, a canyon to the goal. Find the route along firm ground.
-- [ ] Palette and bands: sand, ochre, red rock, dark varnished rock, salt flats. The ground detail (`GROUND_GLSL`) gets a sand channel with wind ripples, which can reuse the snow ripple code.
+- [x] Terrain: dunes (ridged noise aligned to the wind), rock shelves and mesas, a canyon to the goal. Find the route along firm ground.
+- [x] Palette and bands: sand, ochre, red rock, dark varnished rock, salt flats. The ground detail (`GROUND_GLSL`) gets a sand channel with wind ripples, which can reuse the snow ripple code.
 - [ ] Vegetation: palms at oases, scrub and thorn bushes, a few dead trees. No grass, or sparse dry tufts only (the grass system at a low level and coloured dry).
 - [ ] Settlements: 2 oasis villages (flat-roofed mud-brick houses, awnings), a caravanserai as a wild safe site.
-- [ ] Sky: a pale hot horizon, deep blue zenith, dust haze. Painted far ranges become mesas.
+- [x] Sky: a pale hot horizon, deep blue zenith, dust haze. Painted far ranges become mesas.
 - [ ] Sound: wind over sand (hiss, gusts), rare birds at oases only, insects at dusk, total quiet at night, and a well rope and bucket. All CC0.
 - [ ] Discoveries and lore: about 8 POIs (a half-buried statue, a dry well with an inscription, bones of a caravan animal, a rock shelter with old paintings, a salt-flat mirage, …) with text telling the desert's mythology of the spring.
 - [ ] The goal: a temple carved into the cliff, built around a spring. The ending text has its own voice.

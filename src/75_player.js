@@ -91,23 +91,27 @@ function updateNeeds(dtGame, dtReal) {
   n.warmth = clamp(n.warmth + Math.sign(diff) * Math.min(Math.abs(diff), rate * hrs), 0, 100);
   heatF = clamp((n.warmth - hi) / (100 - hi), 0, 1);
   // gentle warnings
-  const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'] };
+  const words = { food: ['You are getting hungry.', 'You feel weak with hunger.'], water: ['Your throat is dry.', 'You badly need water.'], warmth: NEED_TEXT.cold };
   for (const k of ['food', 'water', 'warmth']) {
     if (n[k] < 45 && k !== 'warmth') hint('h-' + k, k === 'food' ? `You are getting hungry. ${ctl('eat')}.` : `Your throat is dry. ${ctl('drink')}, or find water.`);
-    if (n[k] < lo + 5 && k === 'warmth') hint('h-warm', 'You are getting cold. Shelter, a fire, or the sun will warm you.');
+    if (n[k] < lo + 5 && k === 'warmth') hint('h-warm', NEED_TEXT.coldHint);
     if (n[k] < 22 && !warned[k + 1]) { warned[k + 1] = true; toast(words[k][0]); } if (n[k] > 35) warned[k + 1] = false;
     if (n[k] < 8 && !warned[k + 2]) { warned[k + 2] = true; toast(words[k][1]); } if (n[k] > 15) warned[k + 2] = false;
   }
-  if (n.warmth > hi + 7) hint('h-heat', 'You are getting warm. Shade, or the cooler hours, will ease it.');
-  if (n.warmth > 80 && !warned.heat1) { warned.heat1 = true; toast('You are getting too hot. Find shade.'); } if (n.warmth < 74) warned.heat1 = false;
-  if (n.warmth > 93 && !warned.heat2) { warned.heat2 = true; toast('The heat is overwhelming. Get out of the sun.'); } if (n.warmth < 86) warned.heat2 = false;
+  if (n.warmth > hi + 7) hint('h-heat', NEED_TEXT.hotHint);
+  if (n.warmth > 80 && !warned.heat1) { warned.heat1 = true; toast(NEED_TEXT.hot[0]); } if (n.warmth < 74) warned.heat1 = false;
+  if (n.warmth > 93 && !warned.heat2) { warned.heat2 = true; toast(NEED_TEXT.hot[1]); } if (n.warmth < 86) warned.heat2 = false;
   const empty = n.warmth >= 100 ? 'heat' : ['warmth', 'water', 'food'].find(k => n[k] <= 0);
   state.faint = clamp(state.faint + (empty ? dtReal / T.faint.seconds : -dtReal / T.faint.recover), 0, 1);
   if (empty && state.faint > 0.05) hint('faint-' + empty, 'Your vision swims. You cannot go on like this for long.');
   if (state.faint >= 1 && !state.over) gameOver(empty || 'warmth');
   if (fire.on && state.gameMin > fire.until) { fire.on = false; fire.light.intensity = 0; fire.flames.forEach(f => f.visible = false); toast('The campfire has burned down to embers.'); }
   const hour = (state.gameMin % 1440) / 60;
-  if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), 'Night is falling. It is best to spend it somewhere safe.');
-  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== WORLD.start) toast(`You reach ${s.name}. A safe place to rest${ctl('rest')}.`); if (s.kind === 'goal') toast(WORLD.text.arriveGoal); }
+  // first-time hints a world may set (NEED_TEXT): the high sun, the first night, the first real shade while too hot
+  if (NEED_TEXT.noonHint && hour > 11 && hour < 14 && midSun > 0.5 && !s) hint('h-noon', NEED_TEXT.noonHint);
+  if (NEED_TEXT.nightHint && (hour > 19.6 || hour < 4)) hint('h-night', NEED_TEXT.nightHint);
+  if (NEED_TEXT.shadeHint && shadeRaw > 0.5 && n.warmth > hi && midSun > 0.3) hint('h-shade', NEED_TEXT.shadeHint);
+  if (hour > 18.6 && hour < 19) hint('dusk' + Math.floor(state.gameMin / 1440), NEED_TEXT.dusk);
+  if (s && !state.seen['arr-' + s.id]) { state.seen['arr-' + s.id] = true; if (s.kind !== 'goal' && s.id !== WORLD.start) toast(`${WORLD.text.arrive?.[s.id] || `You reach ${s.name}. A safe place to rest`}${ctl('rest')}.`); if (s.kind === 'goal') toast(WORLD.text.arriveGoal); }
 }
 
