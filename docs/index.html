@@ -982,7 +982,7 @@ float outerHeight(vec2 p) {
     for (let s = 45, n = 0; s < LEN - 30; s += 62 + hash1(s * 0.37) * 26) {
       const p = routeAt(s / LEN), l = Math.hypot(p.dx, p.dz) || 1, side = hash1(s * 1.7) < 0.5 ? -1 : 1, off = 3.6 + hash1(s * 2.3) * 1.6;
       const x = p.x - p.dz / l * off * side, z = p.z + p.dx / l * off * side, y = groundAt(x, z);
-      if (SITES.some(q => dist2(x, z, q.x, q.z) < q.flat + 6) || PONDS.some(q => dist2(x, z, q.x, q.z) < q.r * 1.8) || FOOT.some(f => dist2(x, z, f.x, f.z) < f.r + 2) || pathDist(x, z) < 2.8) continue;
+      if (SITES.some(q => dist2(x, z, q.x, q.z) < q.flat + 6) || PONDS.some(q => dist2(x, z, q.x, q.z) < q.r * 1.8) || FOOT.some(f => dist2(x, z, f.x, f.z) < f.r + 2) || pathDist(x, z) < 2.8 || slopeAt(x, z) > 0.45) continue;
       if (++n % 6 === 0) {
         part(toon('#857058'), cyl(0.12, 0.08, 2.5, 6), null, x, y + 1.1, z, 0, 0, (hash1(s) - 0.5) * 0.1);
         for (let k = 0; k < 4; k++) { const a = k * 1.7 + s, g = flatStone(k + s); g.scale(0.25, 0.15, 0.2); part(stoneMat, g, null, x + Math.cos(a) * 0.35, y + 0.08, z + Math.sin(a) * 0.35, a, 0, 0, STONES[k % 5]); }
@@ -1046,20 +1046,20 @@ float outerHeight(vec2 p) {
       addCollider(wcx, wcz, 2.4, 0.9);
     }
 
-    // ---- the Temple of Aveth: a facade cut into the red cliff in the notch, the spring running out over the steps into a basin, a stele on the cliff top
+    // ---- the Temple of Aveth: a facade cut into the back of the cliff's recess, at the head of the canyon, the spring running out over the steps into a basin, a stele on the cliff top
     let goal, water, ripples = [];
     {
-      const ax = cxz(-1250), fz = -1254, T = site.temple, ry = Math.atan2(T.x - ax, T.z - fz) * 0.5, y0 = groundAt(ax, fz + 4) - 0.4;
+      const ax = cxz(-1250), fz = -1236, T = site.temple, ry = Math.atan2(T.x - ax, T.z - fz) * 0.5, y0 = T.h - 0.4;   // the front face, where the recess's back wall begins to rise; on the canyon floor
       const F = frame(ax, y0, fz, ry), ca = Math.cos(ry), sa = Math.sin(ry), wx = (lx, lz) => [ax + ca * lx + sa * lz, fz - sa * lx + ca * lz];
       const face = toon('#d6a385'), pale = toon('#e6c3a2'), relief = toon('#b07a5a'), dark = new THREE.MeshBasicMaterial({ color: 0x0a0605 });
-      part(face, box(30, 1.0, 9), F, 0, 0.2, 2.6);                                                 // the terrace
+      part(face, box(23, 1.0, 9), F, 0, 0.2, 2.6);                                                 // the terrace
       // the facade: a doorway into the dark, four pillars, an entablature, an upper storey with the hawk, a stepped crown
       const fs = new THREE.Shape(); fs.moveTo(-13, 0); fs.lineTo(13, 0); fs.lineTo(13, 19); fs.lineTo(9, 19); fs.lineTo(9, 23); fs.lineTo(4, 23); fs.lineTo(4, 27); fs.lineTo(-4, 27); fs.lineTo(-4, 23); fs.lineTo(-9, 23); fs.lineTo(-9, 19); fs.lineTo(-13, 19); fs.lineTo(-13, 0);
       const door = new THREE.Path(); door.moveTo(-2, 1.6); door.lineTo(2, 1.6); door.lineTo(2, 9.2); door.lineTo(-2, 9.2); door.lineTo(-2, 1.6); fs.holes.push(door);
       part(face, extrude(fs, 4), F, 0, 0, -2);
-      const inner = new THREE.Mesh(box(4.2, 8, 0.4), dark), [ix, iz] = wx(0, -3.9); inner.position.set(ix, y0 + 5.4, iz); inner.rotation.y = ry; scene.add(inner);
-      for (const s of [-1, 1]) part(dark, box(0.3, 7.6, 4), F, s * 2.05, 5.4, -2);                 // the doorway's dark sides
-      part(dark, box(4.1, 0.3, 4), F, 0, 9.05, -2);
+      const inner = new THREE.Mesh(box(4.2, 8, 0.4), dark), [ix, iz] = wx(0, -0.75); inner.position.set(ix, y0 + 5.4, iz); inner.rotation.y = ry; scene.add(inner);   // shallow: the recess wall rises right behind the facade
+      for (const s of [-1, 1]) part(dark, box(0.3, 7.6, 0.8), F, s * 2.05, 5.4, -0.4);                 // the doorway's dark sides
+      part(dark, box(4.1, 0.3, 0.8), F, 0, 9.05, -0.4);
       part(pale, box(5.2, 0.8, 0.6), F, 0, 9.8, 0.25);                                              // lintel
       for (const px of [-8.2, -3.6, 3.6, 8.2]) {
         part(pale, cyl(0.8, 0.72, 9.6, 12), F, px, 5.6, 1.4); part(pale, box(2.1, 0.6, 2.1), F, px, 10.7, 1.4); part(pale, box(2.0, 0.6, 2.0), F, px, 1.1, 1.4);
@@ -1072,11 +1072,10 @@ float outerHeight(vec2 p) {
       part(relief, extrude(hw, 0.4), F, 0, 16.4, 0.1);                                               // the hawk that led the first pilgrims
       for (const s of [-1, 1]) { part(pale, box(1.6, 5.5, 0.8), F, s * 7.6, 15.9, 0.2); part(relief, box(2.2, 0.5, 1.1), F, s * 7.6, 18.9, 0.2); }
       part(pale, box(8.6, 0.6, 1.2), F, 0, 23.1, 0.0); part(pale, box(3.4, 3.2, 1.6), F, 0, 25.0, 0.0); part(relief, cyl(0.9, 0.5, 1.4, 8), F, 0, 27.4, -0.3);
-      // the cliff closing round the facade
-      [[-16.5, 6, -3, 6, 13, 7], [16.5, 6, -3, 6.5, 14, 7], [-14, 22, -4, 7, 8, 6], [14, 22, -4, 7, 9, 6], [-8, 29, -7, 6, 4, 6], [8.5, 28, -7, 5, 3.5, 6], [-20, 2, 0, 4, 4, 4], [19, 1.5, 1, 3.5, 3.5, 4]].forEach(([x, y, z, sx, sy, sz], i) => {
-        const g = redRock(i * 4.7, i > 4 ? 0.1 : 0); g.scale(sx, sy, sz); part(stoneMat, g, F, x, y, z, i); });
+      // a few boulders fallen from the recess walls, at the corners of the terrace
+      [[-12.5, 1.0, 4, 2.4, 1.8, 2.2], [12, 0.8, 5, 1.9, 1.5, 2], [-10.5, 0.5, 8.5, 1.1, 0.8, 1]].forEach(([x, y, z, sx, sy, sz], i) => {
+        const g = redRock(i * 4.7, 0.1); g.scale(sx, sy, sz); part(stoneMat, g, F, x, y, z, i); const [cx, cz] = wx(x, z); addCollider(cx, cz, sx * 0.9, sy * 2); });
       for (let x = -13; x <= 13; x += 2.2) { const [cx, cz] = wx(x, -0.5); if (Math.abs(x) > 2.4) addCollider(cx, cz, 1.2, 20); }
-      for (const s of [-1, 1]) for (const z of [-1, 2]) { const [cx, cz] = wx(s * 17, z); addCollider(cx, cz, 4, 14); }
       // steps up to the door, the spring running down them in a channel, and the basin
       for (let k = 0; k < 4; k++) part(pale, box(5.6, 0.4, 0.7), F, 0, 0.9 + k * 0.4 - 0.2, 4.3 - k * 0.7);
       water = new THREE.MeshToonMaterial({ color: 0x3f8fa0, gradientMap: gradTex, emissive: 0x0a3440, emissiveIntensity: 0.6 });
@@ -1097,7 +1096,7 @@ float outerHeight(vec2 p) {
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 6), glowMat.clone()), [lx, lz] = wx(s * 5.6, 3.2); lamp.position.set(lx, y0 + 2.35, lz); scene.add(lamp); lanterns.push(lamp);
       }
       // the stele on the cliff top above the notch: pale stone with a bronze cap that catches the sun, seen from far across the sand
-      const sz = -1300, sy = groundAt(ax, sz) - 1, SF = frame(ax, sy, sz, Math.PI / 4);
+      const sz = -1254, sy = minGround(ax, sz, 4) - 0.6, SF = frame(ax, sy, sz, Math.PI / 4);   // on the cliff top, just behind the recess
       part(pale, box(8, 3, 8), SF, 0, 1.0, 0); part(pale, box(6, 1.5, 6), SF, 0, 3.2, 0); part(toon('#efe0c4'), cyl(4.2, 2.6, 46, 4), SF, 0, 26.95, 0);
       part(new THREE.MeshToonMaterial({ color: 0xd2a650, gradientMap: gradTex, emissive: 0x4a3008, emissiveIntensity: 0.6 }), new THREE.ConeGeometry(2.6, 4.2, 4), SF, 0, 52.05, 0);
       goal = { x: gx, z: gz, r: 3.3 };
