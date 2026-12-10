@@ -24,7 +24,7 @@ function cottage(h) {
   const ca = Math.cos(h.rot), sa = Math.sin(h.rot);
   for (const s of [-1, 0, 1]) addCollider(h.x + ca * s * h.w * 0.3, h.z - sa * s * h.w * 0.3, h.d / 2 + 0.2, 6);
 }
-HOUSES.forEach(cottage);
+HOUSES.forEach(WORLD.house || cottage);   // a world may build its own houses (same fields: x, z, rot, w, d, wall, roof, role, site)
 
 function well(w) {
   const g = new THREE.Group(); g.position.set(w.x, groundAt(w.x, w.z) - 0.2, w.z);
@@ -36,7 +36,7 @@ function well(w) {
   const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.3, 8), toon('#8a6644')); bucket.position.set(0.5, 1.15, 0.6); g.add(bucket);
   scene.add(shadowed(g)); addCollider(w.x, w.z, 1.3, 3.4);
 }
-WELLS.forEach(well);
+WELLS.forEach(WORLD.well || well);
 function basket(b) {
   const g = new THREE.Group(); g.position.set(b.x, groundAt(b.x, b.z) - 0.05, b.z); g.rotation.y = b.rot;
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.8), toon('#8a6644')); table.position.y = 0.85; g.add(table);
