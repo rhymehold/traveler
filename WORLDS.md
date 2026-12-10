@@ -80,12 +80,11 @@ Tasks:
 - Site fields replace hard-coded ids: `clear` (vegetation keep-out), `ao`, `rockFloor`, `cover` (rock shelter: no rain, muffled sound), `sink`.
 - The goal is generic: `WORLD.goal` (label, sound) + `LANDMARKS.goal` (position) + `WORLD.text.arriveGoal/endTitle/endSub`.
 
-**Valley assumptions still in the engine** (fine for now; revisit when building the desert):
-- `placeAtSite` stands you on the route "north" of a site (`p[1] <= s.z`): assumes the route runs toward −z.
-- The ambience mix (`78_ambience.js`: bird songs, crickets, owl, sheep bells, `SND` levels) and the hooks for the spring, chimes and Listening
-  Stone (guarded by `poi.<id>`, so harmless in other worlds) are still engine code.
-- The colour grading of the painted ranges (`updatePaintSky`) and the house/cottage style (`cottage()` in 50_places) are shared.
-- Hints and need warnings (`75_player.js`, `72_ui.js`) are generic, but some mention bread and berries.
+**Valley assumptions still in the engine** (updated after the desert):
+- `placeAtSite` stands you on the route "north" of a site (`p[1] <= s.z`): assumes the route runs toward −z (the desert also runs north, so still fine).
+- ~~The ambience mix~~ is now `WORLD.ambience`; the spring, chimes and Listening Stone hooks are still engine code (guarded by `poi.<id>`, harmless elsewhere).
+- ~~The house style~~ is now `WORLD.house`/`WORLD.well`; the colour grading of the painted ranges is still shared (plus `style: 'mesa'`).
+- ~~Need warnings~~ are now `WORLD.text.needs`; a few generic hints still mention bread and berries.
 
 Acceptance: the valley is byte-for-byte the same in play. Adding a world means adding one file of data plus any world-specific shader or prop code.
 
@@ -103,7 +102,7 @@ Acceptance: the valley is byte-for-byte the same in play. Adding a world means a
 `traveler.walked` and stores the next pick. Game over deletes the save and keeps the same world. A save from another world (e.g. after a
 `?world=` debug visit) is ignored, not deleted. Until a second world exists, every journey is the valley again.
 
-## Phase 3: The desert (the first new world)
+## Phase 3: The desert (built 2026-12-10, waiting for the user's playthrough)
 
 **Pitch:** a pilgrimage across red and ochre dunes and rock shelves to a temple at a spring in the cliffs. Water is the journey.
 
@@ -116,7 +115,7 @@ Systems, turned (mostly `tuning` overrides):
 - **Warmth inverted:**
   - midday sun *overheats*: warmth above a comfort band costs water and slows you, so shade under rock or a tent helps
   - nights are freezing, so camp and fire matter
-  - possible approach: keep a single warmth bar where too hot is also bad, or add heat as "warmth > 85 drains water faster". Prefer the second, because it adds no new UI.
+  - built as one engine-wide, two-sided warmth bar with a comfort zone in the middle (the user's choice), with shade from `shadeAt`
 - **The clock:**
   - dawn and dusk are the walking hours, and resting through noon becomes a real choice
   - longer, clearer nights with a huge star sky
@@ -127,14 +126,17 @@ Systems, turned (mostly `tuning` overrides):
 Content:
 - [x] Terrain: dunes (ridged noise aligned to the wind), rock shelves and mesas, a canyon to the goal. Find the route along firm ground.
 - [x] Palette and bands: sand, ochre, red rock, dark varnished rock, salt flats. The ground detail (`GROUND_GLSL`) gets a sand channel with wind ripples, which can reuse the snow ripple code.
-- [ ] Vegetation: palms at oases, scrub and thorn bushes, a few dead trees. No grass, or sparse dry tufts only (the grass system at a low level and coloured dry).
-- [ ] Settlements: 2 oasis villages (flat-roofed mud-brick houses, awnings), a caravanserai as a wild safe site.
+- [x] Vegetation: palms at oases, scrub and thorn bushes, a few dead trees. No grass, or sparse dry tufts only (the grass system at a low level and coloured dry).
+- [x] Settlements: 2 oasis villages (flat-roofed mud-brick houses, awnings), a caravanserai as a wild safe site.
 - [x] Sky: a pale hot horizon, deep blue zenith, dust haze. Painted far ranges become mesas.
-- [ ] Sound: wind over sand (hiss, gusts), rare birds at oases only, insects at dusk, total quiet at night, and a well rope and bucket. All CC0.
-- [ ] Discoveries and lore: about 8 POIs (a half-buried statue, a dry well with an inscription, bones of a caravan animal, a rock shelter with old paintings, a salt-flat mirage, …) with text telling the desert's mythology of the spring.
-- [ ] The goal: a temple carved into the cliff, built around a spring. The ending text has its own voice.
-- [ ] Ambient life: lizards, a hawk circling, camels at the oasis (instead of sheep), the pilgrim equivalent (a lone caravan in the distance).
+- [x] Sound: wind over sand (hiss, gusts), rare birds at oases only, insects at dusk, total quiet at night, and a well rope and bucket. All CC0.
+- [x] Discoveries and lore: about 8 POIs (a half-buried statue, a dry well with an inscription, bones of a caravan animal, a rock shelter with old paintings, a salt-flat mirage, …) with text telling the desert's mythology of the spring.
+- [x] The goal: a temple carved into the cliff, built around a spring. The ending text has its own voice.
+- [x] Ambient life: lizards, a hawk circling, camels at the oasis (instead of sheep), the pilgrim equivalent (a lone caravan in the distance).
 - [ ] Tests: add desert views and desert-specific gameplay checks (heat drains water at noon, the sandstorm toast and shelter, the oasis rest saves).
+
+How it was built and every new `WORLD` field: NOTES.md, "The desert and the engine it needed".
+Still open: the caravanserai cistern fills after rain but can't be drunk from; desert birdsong reuses the valley's European recordings; the sand mounds under some discoveries are toon spheres that don't quite match the baked ground; there is no well rope sound.
 
 Acceptance: played start to finish, it feels like a *different pilgrimage*, not a reskin. Water planning and time of day really shape the walk.
 

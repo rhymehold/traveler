@@ -127,19 +127,55 @@ The challenges are weather, gathering resources, and the distance between safe p
   hidden by the painted cloud and overcast (`uStars` from night and cover). Each star is kept inside its grid cell (a clipped halo shows as a square).
   The old stars' rand() calls are still drawn in 30_render.js so everything generated afterwards stays the same. Night baseline re-recorded.
 
+## The desert and the engine it needed (Phase 3, 2026-12-10)
+The second world, **the Long Sand** (`?world=desert`; journeys pick it after the valley): from the oasis of Tamaret north past the Old Caravanserai and the oasis of Ilvesh,
+up a red canyon to the Temple of Aveth at a spring in the cliffs. Water only at the oases; food is dates (oasis palms) and sparse cactus fruit (food and a little water);
+noon sun overheats you, nights freeze. Built in three waves of parallel agents; the valley stayed pixel-identical throughout.
+- **Files:** `13_world_desert.js` (terrain, sites, route, vegetation and forage, palette and ground, sky, weather, tuning, texts),
+  `13_world_desert_places.js` (`house`, `well`, `buildPlaces`: mud-brick houses, wells, caravanserai, temple and stele, cairns, pool rims),
+  `13_world_desert_pois.js` (8 discoveries, herds, life, ambience). They sort after the core file and add to `WORLDS.desert`. Words drafted in `design/desert-text.md`.
+- **Endless sand** (`WORLD.endless = { height(x, z), glsl, sand }`; `glsl` defines `float outerHeight(vec2 p)` and must equal `height()` exactly, so use sines):
+  outside the bounds `groundAt` and the GLSL `hAt` fall back to it, and `baseHeight` must blend into it at the edges. `32_sand.js` draws three nested camera-following grids
+  (2 m to ±180 m, 8 m to ±880 m, 32 m to ±4.2 km) that discard inside the bounds; the fine one casts shadows. No grass outside. The player is only clamped in worlds without `endless`;
+  painted ranges and banks follow the camera with 15% parallax and clouds wrap around it, so the sand never ends; the map pins your arrow at its edge ("beyond the edge of your map").
+  The way back is the sun and the north landmark on the painted horizon.
+- **Warmth is a balance (all worlds):** 0 = cold kills you, 100 = heat does, comfort `[35, 65]`, one centred HUD bar (❄ … ☀). The target is night↔day air by sun elevation,
+  minus chill (altitude, wading, weather), plus noon sun × (1 − shade) (`sunHeat`, `shadeCool`); shelters and the fire pull you toward comfort instead of up to 100.
+  Heat raises thirst (`heatThirst`); the heat game over is "The heat was too much for you." `shadeAt(x, z)` marches toward the sun against collider heights
+  (`addCollider(x, z, r, h)`) and the terrain; `site.cover` gives 1, the tent 0.8. Old saves above comfort are clamped to 65. The valley is tuned so overheating is rare.
+- **Sky FX** (all default 0/off, the valley uses none): `WORLD.sun.tilt` (0.35), `sky.glare` (sun glow and ghosts in the grade pass), `sky.shimmer` (heat wobble under the horizon;
+  its own pass, or inside grade on the low tier), weather types with `dust` (sand particles, ochre haze, dimmed sun), `weather.dustCol`, `weather.words` (HUD weather word, e.g. sandstorm),
+  `sky.stars` (night star gain), `sky.motes { day, glades }`, painted ranges with `style: 'mesa'` and `mark: { u, x, z }` (a landmark that turns to stay in line with a place).
+- **Forage and vegetation types:** `WORLD.forage = [{ id, host, chance, label, name: [one, many], desc, food, water?, cookedFood, carry, regrowDays, perPick, title?, fruit: {...} }]`
+  (the valley has berries on bushes; inventory and saves are keyed by `id`). `VEG_TYPES` (20_bake, meshes in 40_props) adds `palm`, `cactus`, `scrub`, `deadtree`;
+  a world lists `vegetation.types`, `vegetation.scale` and `woodFrom`. `text.water` is the waterskin sentence.
+- **Places hooks:** `WORLD.house(h)` and `WORLD.well(w)` replace the cottage and well builders (same footprints and fields, so `basketBy` and drinking still work).
+- **Life and sound:** `flocks[].kind` (`'sheep'` or `'camel'`); `WORLD.life = { flockTrees, flockTop, soarers, pilgrim: { cloak, hood, camels }, lizards, say }`
+  (the hawk, the caravan that replaces the returning pilgrim, basking lizards, one-time lines); `WORLD.ambience = { birdTrees, treeTop, dens, open, grove, songs, crickets, owl, hiss }`
+  with the valley's mix as defaults (desert: birds only in the oasis palms, sand hiss, crickets at night); `discoveries.animate(dt, t)` is called each frame.
+- **Words:** `text.needs` (cold/hot warnings and hints, noon/night/shade/dusk hints, `endHeat`, `endCold`; valley defaults in `NEED_TEXT` in 72_ui.js) and `text.arrive[siteId]`.
+- **Desert terrain and look:** a firm gravel corridor along the way, dunes beyond it running invisibly into the endless sand, terraced shelves, 7 mesas and 4 buttes (noon shade),
+  a red canyon from z −1010 narrowing to the temple, which stands in a 14 m recess in the cliff with a 46 m stele on top as the far landmark. Pale crests, pebbles on the way
+  (`ground().pebbles`), salt flats, rose canyon floor; ripples and sparkle through the snow channel. Palms only at the pools, scrub and cactus near the way, the dunes almost bare.
+- **Desert tuning** (`warmth: night 15, day 64, sunHeat 32, shadeCool 2, heatUp 9, heatThirst 0.8`): walking in the sun targets 94 at noon, 80 at 9h/15h, 66 at 8h/16h, 46 at 7h,
+  14.5 at night; 62 in a butte's shade at noon; 86 in a sandstorm at 13h. Dawn and dusk are the walking hours, noon costs water, nights need a fire.
+- **Discoveries:** the pilgrims' jars (water once), a dry well, caravan bones (a cactus fruit), a painted rock shelter (shade, cools), a salt flat with a mirage, a half-buried statue
+  (shade), a sundial shadow, a lost sandal. The myth: the sun drank the sea; its last water, Aveth, hid in the red cliff, and her sigh became Orra, the warm wind.
+
 ## Code structure (refactor 2026-12-03, behaviour unchanged)
 `src/` parts are concatenated in filename order into one module (`./build.sh`). Order matters only for code that runs at load:
 the world is generated from one seeded random sequence, so moving rand()-consuming code between files changes the valley (the tests catch it).
 - `10_core` imports, URL params, seeded `rand()`, noise helpers, the `WORLDS` registry
 - `12_world_valley` **everything specific to the valley** (added 2026-12-07, see WORLDS.md Phase 1): terrain, sites, route, ponds, villages,
   vegetation rules, palette, sky colours and painted ranges, weather, snow line, mist floor, texts, discoveries (lore, meshes, actions), landmarks, flocks
+- `13_world_desert*` the desert (see above)
 - `14_world` picks `WORLD` (`?world=`, default valley) and generates terrain, sites, path, ponds, settlements, discovery spots · `20_bake` vegetation placement, ground colour, normals
-- `30_render` quality tiers, renderer, shared uniforms and GLSL (`NOISE_GLSL`, `GLSL`), terrain, grass · `40_props` blob geometry, chunked vegetation (LOD), berries, firewood
+- `30_render` quality tiers, renderer, shared uniforms and GLSL (`NOISE_GLSL`, `GLSL`), terrain, grass · `32_sand` endless sand beyond the bounds · `40_props` blob geometry, chunked vegetation (LOD), berries, firewood
 - `50_places` cottages, wells, baskets, shared stone shapes, the world's landmarks (`WORLD.buildPlaces`), ponds, campfire · `60_weather` clouds, motes, rain, post-processing, time of day, weather
 - `65_paintsky` painted sky dome, matte-painted ranges, cloud banks
 - `70_state` **TUNING** (all balance numbers; a world may override them via `WORLD.tuning`), state, player, saves · `71_sound` audio core, footsteps, effects · `72_ui` cards, toasts, HUD, map, bag, endings
 - `73_actions` gathering, eating, drinking, resting · `74_input` keyboard and mouse · `75_player` movement, needs
-- `76_pois` discoveries · `77_life` sheep, pilgrim, birds, rings, stars, rainbow, smoke · `78_ambience` recordings and synthesized ambience
+- `76_pois` discoveries · `77_life` herds (sheep, camels), pilgrim or caravan, hawk, lizards, birds, rings, stars, rainbow, smoke · `78_ambience` recordings and synthesized ambience
 - `79_camp` camp and follow-the-path · `80_touch` touch controls · `82_gamepad` controllers · `90_start` main loop, debug hooks
 - Kept deliberately compact (one statement group per line). Prettier was tried and rejected because it doubled the length.
 
@@ -157,12 +193,7 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 ## Ideas / next steps
 - **Worlds (2026-12-07):** a different world per journey (valley first, then a random unwalked one; desert, morass/forest, plateau; archipelago later).
   Phase 0 decisions, Phase 1 (the `WORLD` refactor, valley pixel-identical) and Phase 2 (journeys, per-world saves, walked marks) are done.
-  Next: Phase 3, the desert. Full backlog in `WORLDS.md`.
-  Desert polish (2026-12-10, `13_world_desert.js`): a firm corridor along the way with dunes beyond it (`smooth(40,150)` from the route) that run on invisibly into the endless sand; terraced shelf ledges; 7 mesas plus 4 buttes for noon shade; a red-rock canyon from z −1010 that narrows toward the temple cliff; the notch is a 14 m recess at full cliff height (the places agent builds the temple into it).
-  Ground: pale crests, gravel and pebbles on the way (`ground().pebbles` drives the path-detail channel), salt in the low flats, a rose canyon floor, dark caprock; ripples and sparkle on the dunes through the snow channel. Palms only at the pools, scrub and cactus near the way, the dunes almost bare.
-  Look: 8 new sky keys (a pale hot horizon, deep zenith, red dawn and dusk, purple twilight), `mistFloor 7`, glare and shimmer, `sky.stars 1.8`, `sky.motes {day: 0.1, glades: false}` (the full daytime motes read as stars in the desert light), painted ranges `style: 'mesa'` with a turning north landmark (`mark {u, x, z}`, a cleft red cliff that stays in line with the temple).
-  Text: `text.needs` (heat and cold words, plus noon, night and shade hints) and `text.arrive[siteId]`, both with valley defaults in `NEED_TEXT` in `72_ui.js`.
-  Tuning (`warmth: night 15, day 64, sunHeat 32, shadeCool 2, heatUp 9, heatThirst 0.8`): measured walking in the sun gives a target of 94 at noon, 80 at 9h/15h, 66 at 8h/16h, 46 at 7h and 14.5 at night; in a butte's shade at noon it is 62; a sandstorm at 13h gives 86. So dawn and dusk are the walking hours, noon in the sun costs water and nights need a fire.
+  Phase 3 (the desert) is built (see "The desert" above); next: play it, then Phase 4. Full backlog in `WORLDS.md`.
 - Feedback from the user after playing (pace, needs balance, weather frequency).
 - People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
 - Balance passes: food may still be too easy (the start has 1 bread plus baskets).
