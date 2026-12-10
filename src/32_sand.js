@@ -33,7 +33,8 @@ const SAND = ENDLESS && (() => {
   }`);
     };
     const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 1;   // after the terrain, so most of what it hides is depth-rejected
-    if (!inner) {   // the fine grid casts dune shadows too (the shadow camera only covers ±80 m around you)
+    m.userData.reach = cell * n / 2 + OVER;
+    if (!inner && Q.sandShadow !== false) {   // the fine grid casts dune shadows too (the shadow camera only covers ±80 m around you)
       m.castShadow = true; m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
       m.customDepthMaterial.onBeforeCompile = sh => {   // inside the bounds the terrain casts its own shadows
         sh.uniforms.uHeight = U.uHeight; sh.vertexShader = GLSL + 'varying vec2 vSW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSW = (modelMatrix * vec4(position, 1.0)).xz; transformed.y = hAt(vSW);');
@@ -52,3 +53,10 @@ const SAND = ENDLESS && (() => {
   level(32, 260, 850, 8, 0.6);          // ±4160 m, out under the painted ranges
   return meshes;
 })();
+// per frame: a level whose square can't reach past the bounds would only be discarded pixel by pixel, so skip it (its coarser neighbour's hole lies inside the bounds too);
+// the fine grid only casts shadows when the shadow camera (±80 m) can see sand outside the bounds
+function updateSand() {
+  const e = edgeOut(camera.position.x, camera.position.z);
+  for (const m of SAND) m.visible = e > -m.userData.reach;
+  if (SAND[0].customDepthMaterial) SAND[0].castShadow = e > -90;
+}

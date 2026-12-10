@@ -130,7 +130,7 @@ let snowF = 0, snowSaid = false;          // 0 = rain, 1 = snow (from the player
 }
 // Dust and sand in the wind (weather types with a 'dust' field): fast streaks low over the ground, and slow soft puffs. Seeded by hash, and only built if the world has dust.
 const DUST_N = 2600, PUFF_N = 700, DUST_R = 22, dustU = { uDustVis: { value: 0 }, uDustCol: { value: new THREE.Color() } };
-const HAS_DUST = Object.values(WORLD.weather.types).some(w => w.dust > 0), DUST_COL = new THREE.Color(WORLD.weather.dustCol ?? 0xc9a26a);
+const DUST_MESHES = [], HAS_DUST = Object.values(WORLD.weather.types).some(w => w.dust > 0), DUST_COL = new THREE.Color(WORLD.weather.dustCol ?? 0xc9a26a);
 if (HAS_DUST) {
   const g = new THREE.BufferGeometry(), a = new Float32Array(DUST_N * 2 * 4);
   for (let i = 0; i < DUST_N; i++) { const x = (hash1(i * 3.17 + 21) * 2 - 1) * DUST_R, z = (hash1(i * 1.91 + 47) * 2 - 1) * DUST_R, ph = hash1(i * 5.03 + 13); a.set([x, z, ph, 0, x, z, ph, 1], i * 8); }
@@ -149,7 +149,7 @@ if (HAS_DUST) {
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `uniform vec3 uDustCol; varying float vA; void main(){ if (vA < 0.005) discard; gl_FragColor = vec4(uDustCol * 1.15, vA * 0.55); }` });
-  const streaks = new THREE.LineSegments(g, m); streaks.frustumCulled = false; scene.add(streaks);
+  const streaks = new THREE.LineSegments(g, m); streaks.frustumCulled = false; scene.add(streaks); DUST_MESHES.push(streaks);
   const pg = new THREE.BufferGeometry(), pa = new Float32Array(PUFF_N * 4);
   for (let i = 0; i < PUFF_N; i++) pa.set([(hash1(i * 2.37 + 71) * 2 - 1) * 30, (hash1(i * 4.71 + 3) * 2 - 1) * 30, hash1(i * 1.13 + 29), hash1(i * 6.29 + 17)], i * 4);
   pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PUFF_N * 3), 3)); pg.setAttribute('aSeed', new THREE.BufferAttribute(pa, 4));
@@ -168,7 +168,7 @@ if (HAS_DUST) {
       }`,
     fragmentShader: `uniform vec3 uDustCol; varying float vA;
       void main(){ float r = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, r); a *= a * vA * 0.24; if (a < 0.003) discard; gl_FragColor = vec4(uDustCol, a); }` });
-  const puffs = new THREE.Points(pg, pm); puffs.frustumCulled = false; scene.add(puffs);
+  const puffs = new THREE.Points(pg, pm); puffs.frustumCulled = false; scene.add(puffs); DUST_MESHES.push(puffs);
 }
 
 /* ============================ post-processing ============================ */
@@ -335,7 +335,8 @@ function timeLabel() {
 // per frame: the sun's place on screen (glare), the horizon line and the heat (shimmer), and how much dust is in the air
 const _sv = new THREE.Vector3(), _sq = new THREE.Quaternion();
 function updateFx() {
-  if (HAS_DUST) dustU.uDustVis.value = W.dust * (siteHere()?.cover ? 0.3 : 1);
+  if (HAS_DUST) { dustU.uDustVis.value = W.dust * (siteHere()?.cover ? 0.3 : 1); for (const m of DUST_MESHES) m.visible = dustU.uDustVis.value > 0.003; }   // calm air: skip the dust entirely
+  if (SAND) updateSand();
   if (!SHIMMER && !GLARE) return;
   const tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), clear = (1 - W.cover) * (1 - W.rain) * (1 - W.dust);
   fxU.uAspect.value = camera.aspect;
