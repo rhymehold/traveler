@@ -158,6 +158,11 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 - **Worlds (2026-12-07):** a different world per journey (valley first, then a random unwalked one; desert, morass/forest, plateau; archipelago later).
   Phase 0 decisions, Phase 1 (the `WORLD` refactor, valley pixel-identical) and Phase 2 (journeys, per-world saves, walked marks) are done.
   Next: Phase 3, the desert. Full backlog in `WORLDS.md`.
+  Desert polish (2026-12-10, `13_world_desert.js`): a firm corridor along the way with dunes beyond it (`smooth(40,150)` from the route) that run on invisibly into the endless sand; terraced shelf ledges; 7 mesas plus 4 buttes for noon shade; a red-rock canyon from z −1010 that narrows toward the temple cliff; the notch is a 14 m recess at full cliff height (the places agent builds the temple into it).
+  Ground: pale crests, gravel and pebbles on the way (`ground().pebbles` drives the path-detail channel), salt in the low flats, a rose canyon floor, dark caprock; ripples and sparkle on the dunes through the snow channel. Palms only at the pools, scrub and cactus near the way, the dunes almost bare.
+  Look: 8 new sky keys (a pale hot horizon, deep zenith, red dawn and dusk, purple twilight), `mistFloor 7`, glare and shimmer, `sky.stars 1.8`, `sky.motes {day: 0.1, glades: false}` (the full daytime motes read as stars in the desert light), painted ranges `style: 'mesa'` with a turning north landmark (`mark {u, x, z}`, a cleft red cliff that stays in line with the temple).
+  Text: `text.needs` (heat and cold words, plus noon, night and shade hints) and `text.arrive[siteId]`, both with valley defaults in `NEED_TEXT` in `72_ui.js`.
+  Tuning (`warmth: night 15, day 64, sunHeat 32, shadeCool 2, heatUp 9, heatThirst 0.8`): measured walking in the sun gives a target of 94 at noon, 80 at 9h/15h, 66 at 8h/16h, 46 at 7h and 14.5 at night; in a butte's shade at noon it is 62; a sandstorm at 13h gives 86. So dawn and dusk are the walking hours, noon in the sun costs water and nights need a fire.
 - Feedback from the user after playing (pace, needs balance, weather frequency).
 - People in the villages (simple figures), birds, a stream, cloud shadows, a "rest by the fire" option, a short ending sequence.
 - Balance passes: food may still be too easy (the start has 1 bread plus baskets).

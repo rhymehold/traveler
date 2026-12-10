@@ -5,6 +5,11 @@ const overlay = $('overlay'), card = $('card'), hud = $('hud'), promptEl = $('pr
 let toastQ = [], toastT = 0;
 function toast(msg) { if (!toastQ.includes(msg)) toastQ.push(msg); }
 function hint(id, msg) { if (state.seen[id]) return; state.seen[id] = true; toast(msg); }
+// What the body says about warmth, per world (WORLD.text.needs, any subset); the defaults are the valley's words. noon/night/shade hints are off unless a world sets them.
+const NEED_TEXT = { cold: ['You are getting cold.', 'You are shivering. Find shelter or light a fire.'], coldHint: 'You are getting cold. Shelter, a fire, or the sun will warm you.',
+  hot: ['You are getting too hot. Find shade.', 'The heat is overwhelming. Get out of the sun.'], hotHint: 'You are getting warm. Shade, or the cooler hours, will ease it.',
+  dusk: 'Night is falling. It is best to spend it somewhere safe.', endCold: 'The cold crept in, and you could not shake it.', endHeat: 'The heat was too much for you.',
+  noonHint: null, nightHint: null, shadeHint: null, ...WORLD.text.needs };
 // How to do something, phrased for the controls in use: [keyboard, touch, controller]
 const CTL = {
   eat: ['Press 1 to eat', 'Open your bag to eat', 'Press X to eat'],
@@ -151,7 +156,7 @@ function renderBag() {
 function endCard(html) { state.started = true; if (TOUCH || pad.on) state.paused = true; if (!TOUCH) document.exitPointerLock(); setTimeout(() => showCard(html), 400); }
 function gameOver(cause) {
   state.over = true; dropKey(SAVE_KEY); dropKey(SUSPEND_KEY);
-  const msg = { warmth: 'The cold crept in, and you could not shake it.', heat: 'The heat was too much for you.', water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
+  const msg = { warmth: NEED_TEXT.endCold, heat: NEED_TEXT.endHeat, water: 'You could not find water in time.', food: 'Hunger took the last of your strength.' }[cause];
   fadeEl.textContent = ''; fadeEl.style.opacity = 0.85;
   endCard(`<h2>Your journey ends here</h2><div class="sub">${msg}</div><p>Day ${Math.floor(state.gameMin / 1440) + 1} · ${(state.dist / 1000).toFixed(1)} km walked</p><button id="b-again">Begin anew</button>`);
   setTimeout(() => { $('b-again').onclick = () => location.reload(); }, 500);

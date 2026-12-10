@@ -74,7 +74,7 @@ for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
   const slope = Math.hypot(hr - hl, hu - hd) / (2 * CELL);
 
   const n2 = noise(x * 0.09, z * 0.09);
-  let { c, tall, rk: mR, sn } = WORLD.ground(x, z, h, slope, n2), mG = sn, mB = 0, mA = 0;
+  let { c, tall, rk: mR, sn, pebbles = 0 } = WORLD.ground(x, z, h, slope, n2), mG = sn, mB = pebbles, mA = 0;   // pebbles: a world's own stony ground (path detail)
   for (const v of villages) { const yd = dist2(x, z, v.x, v.z) / v.flat; if (yd < 0.85) { const y = 1 - smooth(0.4, 0.85, yd); c = mix3(c, P.yard, y * 0.55); tall *= 1 - y * 0.8; mA = Math.max(mA, y); } }
   for (const ft of FOOT) { const d = dist2(x, z, ft.x, ft.z); if (d < ft.r + 2) { const k = smooth(ft.r + 2, ft.r, d); c = mix3(c, P.dirt, k * 0.7); tall *= 1 - k; mB = Math.max(mB, k * 0.8); } }
   for (const p of PONDS) {
