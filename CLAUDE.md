@@ -20,7 +20,7 @@ The tests are regression tests, and they run against the **built** `docs/`, so b
 
 ```sh
 cd tests && npm install          # playwright-core + pngjs; needs a Chromium (set CHROME=... or `npx playwright install chromium`)
-node run.mjs                     # full: world layout identical, 8 screenshots pixel-identical, ~33 gameplay checks (~3 min)
+node run.mjs                     # full: valley + desert layouts identical, 15 screenshots pixel-identical, ~76 gameplay checks (~10 min)
 node run.mjs logic               # gameplay checks only
 node run.mjs baseline            # re-record layout.json + screenshots into tests/baseline/ (git-ignored)
 ```

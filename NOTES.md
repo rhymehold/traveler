@@ -159,6 +159,9 @@ noon sun overheats you, nights freeze. Built in three waves of parallel agents; 
   (`ground().pebbles`), salt flats, rose canyon floor; ripples and sparkle through the snow channel. Palms only at the pools, scrub and cactus near the way, the dunes almost bare.
 - **Desert tuning** (`warmth: night 15, day 64, sunHeat 32, shadeCool 2, heatUp 9, heatThirst 0.8`): walking in the sun targets 94 at noon, 80 at 9h/15h, 66 at 8h/16h, 46 at 7h,
   14.5 at night; 62 in a butte's shade at noon; 86 in a sandstorm at 13h. Dawn and dusk are the walking hours, noon costs water, nights need a fire.
+- **Performance (measured on low/medium):** the desert has fewer draws and triangles than the valley; its extra cost was the sand grids. A grid level is skipped when its square
+  can't reach past the bounds (`updateSand`), the fine grid casts shadows only within 90 m of the edge and never on low (`Q.sandShadow`), dust is hidden in calm air,
+  and medium folds the shimmer into the grade pass like low.
 - **Discoveries:** the pilgrims' jars (water once), a dry well, caravan bones (a cactus fruit), a painted rock shelter (shade, cools), a salt flat with a mirage, a half-buried statue
   (shade), a sundial shadow, a lost sandal. The myth: the sun drank the sea; its last water, Aveth, hid in the red cliff, and her sigh became Orra, the warm wind.
 
@@ -180,9 +183,11 @@ the world is generated from one seeded random sequence, so moving rand()-consumi
 - Kept deliberately compact (one statement group per line). Prettier was tried and rejected because it doubled the length.
 
 ## Testing
-- **Regression suite (in the repo):** `cd tests && npm install && node run.mjs baseline` records the reference (world layout + 8 screenshots, kept out of git);
-  `node run.mjs` compares (world identical, screenshots pixel-identical) and runs 33 gameplay checks (gathering, eating, discoveries, rest/save, camp, cooking,
-  follow path, pilgrim, cold, controller, interruption save/resume, recordings). Takes about 3 minutes. `?test` makes runs repeatable (seeded Math.random, fixed frame time).
+- **Regression suite (in the repo):** `cd tests && npm install && node run.mjs baseline` records the reference (valley and desert layouts + 8 valley and 7 desert screenshots, kept out of git);
+  `node run.mjs` compares (world identical, screenshots pixel-identical) and runs ~76 gameplay checks (gathering, eating, discoveries, rest/save, camp, cooking,
+  follow path, pilgrim, cold, controller, interruption save/resume, recordings, journeys; desert: noon heat vs shade, cold nights, heat thirst, oasis water, cactus fruit and dates,
+  the jars and bones, rest save with `world: 'desert'`, a seamless `groundAt` at the bounds, walking and camping 2 km out, the sandstorm word and toast, the temple ending). Takes about 10 minutes.
+  First-time hint toasts show even with `nohud`, so the views avoid the hours and spots where they fire. `?test` makes runs repeatable (seeded Math.random, fixed frame time).
   **Re-record the baseline whenever a change is meant to alter the look or the world.**
 - Old ad-hoc scripts: `/tmp/wwtest/shot.mjs` (playwright-core + swiftshader; recreate it if /tmp was cleared, see ../Windward/NOTES.md).
   URL params: `?preview&still=3` plus `t=<hour>`, `x,z,yaw,pitch`, `y=<fly height>`, `weather=rain|storm|mist|cloudy|clear`, `grass=0-3`, `rate=<game min per sec>`, `nohud`, `wet=0-1` (start wetness).

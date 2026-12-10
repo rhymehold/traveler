@@ -133,7 +133,7 @@ Content:
 - [x] Discoveries and lore: about 8 POIs (a half-buried statue, a dry well with an inscription, bones of a caravan animal, a rock shelter with old paintings, a salt-flat mirage, …) with text telling the desert's mythology of the spring.
 - [x] The goal: a temple carved into the cliff, built around a spring. The ending text has its own voice.
 - [x] Ambient life: lizards, a hawk circling, camels at the oasis (instead of sheep), the pilgrim equivalent (a lone caravan in the distance).
-- [ ] Tests: add desert views and desert-specific gameplay checks (heat drains water at noon, the sandstorm toast and shelter, the oasis rest saves).
+- [x] Tests: add desert views and desert-specific gameplay checks (heat drains water at noon, the sandstorm toast and shelter, the oasis rest saves).
 
 How it was built and every new `WORLD` field: NOTES.md, "The desert and the engine it needed".
 Still open: the caravanserai cistern fills after rain but can't be drunk from; desert birdsong reuses the valley's European recordings; the sand mounds under some discoveries are toon spheres that don't quite match the baked ground; there is no well rope sound.
